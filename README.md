@@ -22,7 +22,7 @@ To update, download and run the newer installer. Your settings and sign-ins are 
   - You get a "you're muted" alert when you talk while muted.
   - A global mute hotkey (Ctrl+Shift+M) works from any app.
 - **Who is talking.** The status bar shows the speaker's picture and name (Google Meet).
-- **Pop-out shared screen.** A shared screen can open in its own window that you can put on any monitor, resize, make full screen or keep on top. It opens automatically or with Ctrl+Shift+P (Google Meet).
+- **Pop-out shared screen.** With the Pop out button or Ctrl+Shift+P, a shared screen opens in its own window, in full quality, that you can put on any monitor, resize, make full screen or keep on top (Google Meet).
 - **Floating captions** in a resizable window (Google Meet).
 - **Saved meetings**, tray icon, per-tab audio mute and settings (Ctrl+,).
 
@@ -46,7 +46,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## Disclaimer
 
-MeetDesk is an independent project and isn't affiliated with or endorsed by Google, Zoom or Microsoft. It loads their own web clients. The app icon is downloaded from Google Meet's website at runtime and isn't included in this repository.
+MeetDesk is an independent project and isn't affiliated with or endorsed by Google, Zoom or Microsoft. It loads their own web clients. The app icon is downloaded from Google Meet's website at runtime and isn't included in this repository, so the published installer and exe use a generic icon until MeetDesk has started once.
 
 ## License
 

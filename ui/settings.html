@@ -70,6 +70,7 @@ const S = {
       ['away', 'Show when the meeting is not on screen'], ['always', 'Always show while I am in a meeting'], ['live', 'Only when my mic is ON and the meeting is not on screen'], ['never', 'Never']] },
     { key: 'swmEnabled', type: 'toggle', label: '“You’re muted” alert when I talk', help: 'While you are muted, MeetDesk listens to your mic level only, on your PC, and the widget turns orange if you start talking. Windows will show the mic as in use during calls.' },
     { key: 'swmSensitivity', type: 'range', min: 1, max: 10, step: 1, label: 'Talking detection sensitivity', help: 'Higher catches quieter speech, but may react to background noise.' },
+    { key: 'statusSize', type: 'select', label: 'Status bar size', options: [['small', 'Small'], ['compact', 'Compact'], ['normal', 'Normal'], ['large', 'Large']] },
     { key: 'speakersEnabled', type: 'toggle', label: 'Show who is talking in the floating status bar', help: 'The status bar shows the profile picture and name of whoever is talking, like Discord. Google Meet only (it reads Meet’s speaking animation).' },
     { key: 'speakerWidget', type: 'select', label: 'Separate “Speaking” widget', help: 'An extra floating list of everyone talking. Usually not needed, since the status bar already shows the speaker.', options: [['off', 'Off'], ['away', 'When the meeting is not on screen'], ['always', 'Always during a meeting']] },
     { type: 'button', label: 'Widget positions', help: 'Put every floating widget back in its default spot.', text: 'Reset positions', action: () => md.send('md:reset-widgets') },
@@ -78,7 +79,7 @@ const S = {
     { key: 'captionsHideInMeeting', type: 'toggle', label: 'Hide Meet’s own captions while the floating captions window is open', help: 'Keeps the meeting view clear. Turn on captions with the CC button in the top bar.' },
     { key: 'captionsFontSize', type: 'range', min: 12, max: 40, step: 1, label: 'Caption text size' },
     { key: 'captionsLines', type: 'range', min: 1, max: 6, step: 1, label: 'Caption blocks shown' },
-    { key: 'focusAuto', type: 'toggle', label: 'Pop out the shared screen automatically', help: 'When someone shares their screen it opens in its own window that you can move to any monitor, resize, maximise, make full screen (double-click or F11) or keep on top. Use the Pop out button (Ctrl+Shift+P) to do it by hand. Google Meet only. Keep MeetDesk open (it can be behind other windows) while the pop-out is showing.' },
+    { key: 'popoutFullQuality', type: 'toggle', label: 'Pop out the shared screen in full quality', help: 'Use the Pop out button (Ctrl+Shift+P) to open a shared screen in its own window that you can move to any monitor, resize, maximise, make full screen (double-click or F11) or keep on top. Meet sends a shared screen at about the size it is drawn, so with this on MeetDesk draws it large in the meeting tab while it is popped out, and Meet sends it in full resolution (shown in the pop-out bar). Google Meet only. Keep MeetDesk open while the pop-out is showing.' },
     { key: 'focusHideDelay', type: 'range', min: 1, max: 8, step: 0.5, label: 'Hide pop-out buttons after (seconds)' },
   ]},
   look: { title: 'Appearance', rows: [

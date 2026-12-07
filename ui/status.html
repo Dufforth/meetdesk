@@ -65,10 +65,11 @@
     spk.classList.add('on');
     resize();
   }
-  const resize = () => requestAnimationFrame(() => md.send('md:widget-size', pill.offsetWidth + 8, pill.offsetHeight + 8));
+  const resize = () => requestAnimationFrame(() => { const r = pill.getBoundingClientRect(); md.send('md:widget-size', Math.ceil(r.right + r.left), Math.ceil(r.bottom + r.top)); });
   let current = null;
   const pill = document.getElementById('pill'), txt = document.getElementById('txt'), mic = document.getElementById('mic');
-  md.on('md:status', ({ calls, hotkey }) => {
+  md.on('md:status', ({ calls, hotkey, scale }) => {
+    if (scale && pill.style.zoom !== String(scale)) pill.style.zoom = String(scale);
     const c = calls[0];
     current = c ? c.id : null;
     if (!c) return;

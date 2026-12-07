@@ -47,7 +47,7 @@ function init() {
     if (e.source === window && e.data && e.data.__md === 'tracks') Object.assign(tracks, e.data);
   });
 
-  let cfg = { swmEnabled: true, swmSensitivity: 5, speakersEnabled: true, captionsHide: false, focusAuto: true, focusHideDelay: 2.5 };
+  let cfg = { swmEnabled: true, swmSensitivity: 5, speakersEnabled: true, captionsHide: false, popoutFullQuality: true, focusHideDelay: 2.5 };
   ipcRenderer.invoke('call:get-config').then((c) => { cfg = { ...cfg, ...c }; applyCaptionHide(); }).catch(() => {});
   ipcRenderer.on('call:config', (_e, c) => { cfg = { ...cfg, ...c }; applyCaptionHide(); if (!cfg.speakersEnabled) stopSpeakers(); });
 
@@ -400,6 +400,8 @@ function init() {
       video.autoplay = true; video.muted = true; video.playsInline = true;
       const bar = mk(d, 'div', 'position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;background:rgba(32,33,36,.92);color:#e8eaed;font:13px "Segoe UI",sans-serif;padding:6px 6px 6px 14px;border-radius:20px;box-shadow:0 2px 10px rgba(0,0,0,.5);white-space:nowrap;transition:opacity .18s ease;opacity:1;z-index:2;');
       const label = mk(d, 'span', 'max-width:40vw;overflow:hidden;text-overflow:ellipsis;', 'Shared screen');
+      const res = mk(d, 'span', 'color:#9aa0a6;font-size:11px;', '');
+      res.title = 'Resolution Meet is sending';
       const bTop = mk(d, 'button', BTN, 'Keep on top');
       const bFit = mk(d, 'button', BTN, 'Fill window');
       const bFull = mk(d, 'button', BTN, 'Full screen');
@@ -409,7 +411,7 @@ function init() {
       bClose.onclick = () => emit('close-click');
       video.ondblclick = () => emit('fullscreen');
       bFit.onclick = () => { S.fit = S.fit === 'contain' ? 'cover' : 'contain'; video.style.objectFit = S.fit; bFit.textContent = S.fit === 'contain' ? 'Fill window' : 'Fit whole screen'; };
-      bar.append(label, bTop, bFit, bFull, bClose);
+      bar.append(label, res, bTop, bFit, bFull, bClose);
       d.body.append(video, bar);
       const show = () => {
         bar.style.opacity = '1'; bar.style.pointerEvents = 'auto'; d.body.style.cursor = 'default';
@@ -418,7 +420,7 @@ function init() {
       };
       d.addEventListener('mousemove', show, true);
       d.addEventListener('keydown', (e) => { if (e.key === 'Escape') emit('exit-fullscreen'); }, true);
-      Object.assign(S, { win: w, video, label, bTop, bFit, show });
+      Object.assign(S, { win: w, video, label, res, bTop, bFit, show });
       show();
       return true;
     }
@@ -439,6 +441,8 @@ function init() {
         if (S.video) S.video.srcObject = null;
         if (isOpen()) { try { S.win.close(); } catch (x) {} }
         S.win = null; S.video = null;
+      } else if (c.cmd === 'res' && S.res) {
+        S.res.textContent = c.w ? `${c.w}×${c.h}` : '';
       } else if (c.cmd === 'ontop' && S.bTop) {
         S.bTop.textContent = c.on ? 'On top ✓' : 'Keep on top';
         S.bTop.style.background = c.on ? '#1e8e3e' : '#3c4043';
@@ -481,6 +485,7 @@ function init() {
       return false;
     }
     focus.active = true; focus.manual = manual;
+    if (cfg.popoutFullQuality !== false) enlarge(focus.source);
     report(true);
     return true;
   }
@@ -488,21 +493,47 @@ function init() {
     if (userAction) focus.dismissedFor = focus.source || 'manual';
     focus.active = false;
     popCmd({ cmd: 'close' });
+    shrink();
     if (focus.source) focus.source.removeAttribute('data-md-pop-src');
     focus.source = null;
     report(true);
   }
+  // Full quality: Meet sends a video at about the size it draws it (box × devicePixelRatio), so a
+  // small presentation tile gives a small stream. While popped out we lay the source tile out at
+  // 1920×1080 device pixels (fixed position, above Meet's grid) and scale it down to fit Meet's
+  // view, which makes Meet ask for the full-resolution stream. Removed when the pop-out closes.
+  let bigStyle = null;
+  function enlarge(video) {
+    for (const el of document.querySelectorAll('[data-md-big],[data-md-big-in]')) { el.removeAttribute('data-md-big'); el.removeAttribute('data-md-big-in'); }
+    if (!video || !video.isConnected) return;
+    const tile = video.closest('[data-participant-id]') || video.parentElement;
+    if (!tile) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(1920 / dpr), H = Math.round(1080 / dpr);
+    const vw = window.innerWidth, vh = Math.max(200, window.innerHeight - 88);
+    const s = Math.min(1, vw / W, vh / H);
+    const x = Math.round((vw - W * s) / 2), y = Math.round((vh - H * s) / 2);
+    if (!bigStyle || !bigStyle.isConnected) { bigStyle = document.createElement('style'); (document.head || document.documentElement).appendChild(bigStyle); }
+    const css = `[data-md-big]{position:fixed !important;left:${x}px !important;top:${y}px !important;right:auto !important;bottom:auto !important;width:${W}px !important;height:${H}px !important;max-width:none !important;max-height:none !important;transform:scale(${s}) !important;transform-origin:0 0 !important;z-index:2147483000 !important;background:#000 !important;margin:0 !important;}` +
+      '[data-md-big-in]{position:absolute !important;inset:0 !important;width:100% !important;height:100% !important;max-width:none !important;max-height:none !important;transform:none !important;margin:0 !important;}' +
+      '[data-md-big] video[data-md-pop-src]{position:absolute !important;inset:0 !important;width:100% !important;height:100% !important;object-fit:contain !important;transform:none !important;}';
+    if (bigStyle.textContent !== css) bigStyle.textContent = css;
+    tile.setAttribute('data-md-big', '');
+    for (let el = video.parentElement; el && el !== tile; el = el.parentElement) el.setAttribute('data-md-big-in', '');
+  }
+  function shrink() {
+    for (const el of document.querySelectorAll('[data-md-big],[data-md-big-in]')) { el.removeAttribute('data-md-big'); el.removeAttribute('data-md-big-in'); }
+    if (bigStyle) { bigStyle.remove(); bigStyle = null; }
+  }
   function focusTick(p, inCall) {
-    if (focus.active) {
-      if (!inCall) { exitFocus(false); return; }
-      const keep = focus.source && focus.source.isConnected && focus.source.videoWidth > 0;
-      const src = focus.manual ? (keep ? null : (p || largestVideo())) : p;
-      if (src && src.video !== focus.source) bindSource(src);
-      else if (!src && !keep) exitFocus(false);
-      return;
-    }
-    if (!p) { focus.dismissedFor = null; return; }
-    if (cfg.focusAuto && focus.dismissedFor !== p.video) { debugCandidates('auto: presentation found'); enterFocus(p, false); }
+    if (!focus.active) return;   // the pop-out only opens on demand (button / Ctrl+Shift+P)
+    if (!inCall) { exitFocus(false); return; }
+    const keep = focus.source && focus.source.isConnected && focus.source.videoWidth > 0;
+    const src = keep ? null : (p || largestVideo());
+    if (src && src.video !== focus.source) bindSource(src);
+    else if (!src && !keep) { exitFocus(false); return; }
+    if (cfg.popoutFullQuality !== false) enlarge(focus.source); else shrink();
+    if (focus.source) popCmd({ cmd: 'res', w: focus.source.videoWidth, h: focus.source.videoHeight });
   }
   // What the page shows, for tuning the detection on real meetings (written to popout-debug.json).
   function debugCandidates(reason) {

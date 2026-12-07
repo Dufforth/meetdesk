@@ -30,7 +30,8 @@ const DEFAULTS = {
   captionsFontSize: 18,
   captionsHideInMeeting: true,
   captionsLines: 3,
-  focusAuto: true,               // focus view when someone shares their screen
+  popoutFullQuality: true,       // make Meet send the presentation at full resolution while popped out
+  statusSize: 'compact',         // floating status bar size: small | compact | normal | large
   focusHideDelay: 2.5,
   claudeInviteUrl: CLAUDE_MEETINGS_URL,
   appIconPath: '',               // icon the user picked (wins over the site icon)
@@ -49,6 +50,8 @@ function loadSettings() {
     settings = { ...DEFAULTS, ...saved };
     // v2.3: speakersEnabled now means "speaker in the status bar"; the old floating widget moved to speakerWidget.
     if (!('speakerWidget' in saved)) { settings.speakersEnabled = true; delete settings.speakersMode; }
+    // v2.4: the pop-out only opens on demand.
+    delete settings.focusAuto;
   } catch {}
 }
 let saveTimer = null;
@@ -241,9 +244,28 @@ function trayIdleImage() {
   return usingImageIcon() ? currentIcon().resize({ width: 32, height: 32, quality: 'best' }) : nativeImage.createFromPath(asset('tray-idle.png'));
 }
 
+// Tray icon during a call: the app icon with a coloured dot (red = mic live, grey = muted).
+function trayCallImage(live) {
+  if (!usingImageIcon()) return nativeImage.createFromPath(asset(live ? 'tray-live.png' : 'tray-muted.png'));
+  const N = 32, img = currentIcon().resize({ width: N, height: N, quality: 'best' });
+  const buf = Buffer.from(img.toBitmap());   // BGRA
+  const [b, g, r] = live ? [44, 37, 217] : [110, 104, 96];
+  const cx = 23.5, cy = 23.5, R = 8;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const d = Math.hypot(x - cx, y - cy), i = (y * N + x) * 4;
+    if (d <= R - 2) { buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = 255; }
+    else if (d <= R) { buf[i] = 255; buf[i + 1] = 255; buf[i + 2] = 255; buf[i + 3] = 255; }
+  }
+  return nativeImage.createFromBitmap(buf, { width: N, height: N });
+}
+
 function applyIcon() {
   const img = currentIcon();
   for (const w of [win, settingsWin]) if (w && !w.isDestroyed()) w.setIcon(img);
+  if (process.platform === 'win32' && win && !win.isDestroyed() && usingImageIcon()) {
+    try { win.setAppDetails({ appId: APP_ID, appIconPath: icoPath(), appIconIndex: 0, relaunchDisplayName: 'MeetDesk' }); } catch {}
+  }
+  lastTrayKey = '';
   if (tray && !tabs.some((t) => t.state.inCall)) tray.setImage(trayIdleImage());
   updateShortcutIcons();
 }
@@ -270,7 +292,8 @@ function writeShortcuts(exe) {
 }
 
 function updateShortcutIcons() {
-  if (process.platform !== 'win32') return;
+  // Only the installed copy owns the shortcuts (a dev or test run must not repoint them).
+  if (process.platform !== 'win32' || !isInstalled()) return;
   const icon = icoPath();
   for (const p of shortcutPaths()) {
     if (fs.existsSync(p)) { try { shell.writeShortcutLink(p, 'update', { icon, iconIndex: 0 }); } catch {} }
@@ -575,7 +598,7 @@ function callConfig() {
     swmEnabled: settings.swmEnabled, swmSensitivity: settings.swmSensitivity,
     speakersEnabled: settings.speakersEnabled,
     captionsHide: settings.captionsHideInMeeting && captionsOpen,
-    focusAuto: settings.focusAuto, focusHideDelay: settings.focusHideDelay,
+    popoutFullQuality: settings.popoutFullQuality, focusHideDelay: settings.focusHideDelay,
   };
 }
 
@@ -951,6 +974,7 @@ function updateWidgets() {
       calls: ordered.map((t) => ({ id: t.id, title: tabTitle(t), muted: t.state.muted, talkingMuted: t.state.talkingMuted, audioMuted: t.audioMuted, provider: t.provider,
         speakers: settings.speakersEnabled ? t.speakers.map((s) => ({ name: s.name, avatar: s.avatar })) : [] })),
       hotkey: settings.muteHotkey.replace('CommandOrControl', 'Ctrl'),
+      scale: ({ small: 0.75, compact: 0.88, normal: 1, large: 1.2 })[settings.statusSize] || 0.88,
     });
     if (show) showWidget(status);
     else if (status.isVisible()) status.hide();
@@ -970,7 +994,7 @@ function updateWidgets() {
   // Tray, taskbar badge, window title
   const trayKey = `${live.length}|${calls.length}`;
   if (tray && trayKey !== lastTrayKey) {
-    tray.setImage(live.length ? nativeImage.createFromPath(asset('tray-live.png')) : calls.length ? nativeImage.createFromPath(asset('tray-muted.png')) : trayIdleImage());
+    tray.setImage(live.length ? trayCallImage(true) : calls.length ? trayCallImage(false) : trayIdleImage());
     tray.setToolTip(live.length ? `MeetDesk — MIC IS LIVE (${live.map(tabTitle).join(', ')})`
       : calls.length ? `MeetDesk — in ${calls.length} meeting(s), muted` : 'MeetDesk');
     buildTrayMenu();
@@ -1039,7 +1063,7 @@ ipcMain.handle('md:set-setting', (_e, key, value) => {
   }
   settings[key] = value;
   saveSettings();
-  if (['swmEnabled', 'swmSensitivity', 'speakersEnabled', 'captionsHideInMeeting', 'focusAuto', 'focusHideDelay'].includes(key)) broadcastConfig();
+  if (['swmEnabled', 'swmSensitivity', 'speakersEnabled', 'captionsHideInMeeting', 'popoutFullQuality', 'focusHideDelay'].includes(key)) broadcastConfig();
   if (key === 'useSiteIcon') { if (value) fetchSiteIcon(true); else applyIcon(); }
   if (key === 'captionsFontSize' || key === 'captionsLines') { const t = tabById(captionsTabId); widgets.captions?.webContents.send('md:captions', { title: t ? tabTitle(t) : '', blocks: t ? t.captions : [], fontSize: settings.captionsFontSize, lines: settings.captionsLines }); }
   updateWidgets(); buildTrayMenu();
@@ -1163,6 +1187,7 @@ if (!app.requestSingleInstanceLock()) {
     tray = new Tray(trayIdleImage());
     tray.on('click', showWindow);
     buildTrayMenu();
+    applyIcon();
     if (!registerHotkey(settings.muteHotkey)) console.warn('Could not register hotkey', settings.muteHotkey);
     fetchSiteIcon();
     setJumpList();

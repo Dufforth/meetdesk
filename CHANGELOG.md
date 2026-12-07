@@ -2,6 +2,19 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-07
+
+### Added
+- **Full-quality pop-out.** Google Meet sends a shared screen at about the size it draws it, so the pop-out used to look blurry when the presentation was small in the meeting. While the pop-out is open, MeetDesk now draws the presentation large in the meeting tab so Meet sends it at full resolution (up to 1920×1080). The pop-out bar shows the resolution being received. Settings → Captions & screen share → "Pop out the shared screen in full quality".
+- **Status bar size** setting (Small, Compact, Normal, Large). The default is Compact, a little smaller than before.
+
+### Changed
+- The pop-out only opens when you ask for it (Pop out button or Ctrl+Shift+P); it no longer opens by itself when someone presents.
+- New Home tab: bigger "New meeting" and "Join a meeting" areas, a clock, a cleaner "My meetings" list with search, and a shortcuts panel.
+- The tray icon uses the Google Meet icon during calls too, with a red dot when your mic is live and a grey dot when muted. The taskbar uses the Meet icon as well. Builds made with `npm run update` also put the Meet icon on `MeetDesk.exe` itself (it is generated locally and never committed); the published installer keeps the generic icon.
+
+### Fixed
+- Running MeetDesk from source or in a test could change the Desktop and Start-menu shortcut icons. Only the installed copy updates them now.
 ## [2.3.0] - 2026-12-07
 
 ### Added
@@ -28,5 +41,6 @@ First tracked version.
 - Home page with quick join and saved meetings.
 - Settings window, tray icon, and self-install to `%LOCALAPPDATA%\Programs\MeetDesk`.
 
+[2.4.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.0
 [2.3.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Dufforth/meetdesk/commits/v2.3.0
