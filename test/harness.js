@@ -51,7 +51,7 @@ module.exports = (api) => {
       const v = await c.webContents.executeJavaScript(`(()=>{const v=document.querySelector('video');return v?v.videoWidth+'x'+v.videoHeight+' paused='+v.paused:'no video'})()`);
       return `open title="${c.getTitle()}" bounds=${JSON.stringify(c.getBounds())} video=${v}`;
     };
-    const bigInfo = () => meet.view.webContents.executeJavaScript(`(()=>{const t=document.querySelector('[data-md-big]');if(!t)return 'not enlarged';const r=t.getBoundingClientRect();return 'enlarged layout='+t.offsetWidth+'x'+t.offsetHeight+' onscreen='+Math.round(r.width)+'x'+Math.round(r.height)})()`);
+    const bigInfo = () => meet.view.webContents.executeJavaScript(`(()=>{const t=document.querySelector('[data-md-big]');if(!t)return 'not enlarged';const r=t.getBoundingClientRect();return 'enlarged layout='+t.offsetWidth+'x'+t.offsetHeight+' onscreen='+Math.round(r.width)+'x'+Math.round(r.height)+' opacity='+getComputedStyle(t).opacity+' note='+[...document.body.children].some(e=>/pop-out window/.test(e.textContent))})()`);
     log('no auto popout (expect false)', meet.state.focusActive, 'presenting', meet.state.presenting, await popInfo());
     meet.view.webContents.send('call:focus'); await wait(2000);
     log('after manual open', meet.state.focusActive, await popInfo(), await bigInfo());

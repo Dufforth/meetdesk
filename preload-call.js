@@ -442,7 +442,7 @@ function init() {
         if (isOpen()) { try { S.win.close(); } catch (x) {} }
         S.win = null; S.video = null;
       } else if (c.cmd === 'res' && S.res) {
-        S.res.textContent = c.w ? `${c.w}×${c.h}` : '';
+        S.res.textContent = (c.w ? `${c.w}×${c.h}` : '') + (c.loading ? (c.w ? ' · ' : '') + 'loading full quality…' : '');
       } else if (c.cmd === 'ontop' && S.bTop) {
         S.bTop.textContent = c.on ? 'On top ✓' : 'Keep on top';
         S.bTop.style.background = c.on ? '#1e8e3e' : '#3c4043';
@@ -484,7 +484,7 @@ function init() {
       focus.dismissedFor = src.video;   // don't retry this video every tick
       return false;
     }
-    focus.active = true; focus.manual = manual;
+    focus.active = true; focus.manual = manual; focus.openedAt = Date.now(); focus.hdAt = 0;
     if (cfg.popoutFullQuality !== false) enlarge(focus.source);
     report(true);
     return true;
@@ -500,21 +500,38 @@ function init() {
   }
   // Full quality: Meet sends a video at about the size it draws it (box × devicePixelRatio), so a
   // small presentation tile gives a small stream. While popped out we lay the source tile out at
-  // 1920×1080 device pixels (fixed position, above Meet's grid) and scale it down to fit Meet's
-  // view, which makes Meet ask for the full-resolution stream. Removed when the pop-out closes.
-  let bigStyle = null;
-  function enlarge(video) {
+  // 1920×1080 device pixels (fixed, scaled to fit Meet's view) so Meet asks for the full-resolution
+  // stream, but keep it invisible (opacity 0, no clicks): the meeting itself no longer shows the
+  // shared screen, only a note where it was. Removed when the pop-out closes.
+  let bigStyle = null, bigNote = null;
+  function clearBig() {
     for (const el of document.querySelectorAll('[data-md-big],[data-md-big-in]')) { el.removeAttribute('data-md-big'); el.removeAttribute('data-md-big-in'); }
+  }
+  function placeNote(r) {
+    if (!bigNote || !bigNote.isConnected) {
+      bigNote = document.createElement('div');
+      bigNote.textContent = 'Shared screen is open in the pop-out window';
+      (document.body || document.documentElement).appendChild(bigNote);
+    }
+    const w = Math.max(220, r.width), h = Math.max(60, r.height);
+    bigNote.style.cssText = `position:fixed;left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(w)}px;height:${Math.round(h)}px;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;box-sizing:border-box;background:#202124;color:#9aa0a6;font:500 14px "Google Sans","Segoe UI",sans-serif;border-radius:12px;pointer-events:none;z-index:1;`;
+  }
+  function enlarge(video) {
     if (!video || !video.isConnected) return;
     const tile = video.closest('[data-participant-id]') || video.parentElement;
     if (!tile) return;
+    if (!tile.hasAttribute('data-md-big')) {
+      clearBig();
+      const r = tile.getBoundingClientRect();   // its spot in Meet's layout, before we move it
+      if (r.width > 40 && r.height > 40) placeNote(r);
+    }
     const dpr = window.devicePixelRatio || 1;
     const W = Math.round(1920 / dpr), H = Math.round(1080 / dpr);
     const vw = window.innerWidth, vh = Math.max(200, window.innerHeight - 88);
     const s = Math.min(1, vw / W, vh / H);
     const x = Math.round((vw - W * s) / 2), y = Math.round((vh - H * s) / 2);
     if (!bigStyle || !bigStyle.isConnected) { bigStyle = document.createElement('style'); (document.head || document.documentElement).appendChild(bigStyle); }
-    const css = `[data-md-big]{position:fixed !important;left:${x}px !important;top:${y}px !important;right:auto !important;bottom:auto !important;width:${W}px !important;height:${H}px !important;max-width:none !important;max-height:none !important;transform:scale(${s}) !important;transform-origin:0 0 !important;z-index:2147483000 !important;background:#000 !important;margin:0 !important;}` +
+    const css = `[data-md-big]{position:fixed !important;left:${x}px !important;top:${y}px !important;right:auto !important;bottom:auto !important;width:${W}px !important;height:${H}px !important;max-width:none !important;max-height:none !important;transform:scale(${s}) !important;transform-origin:0 0 !important;z-index:0 !important;opacity:0 !important;pointer-events:none !important;margin:0 !important;}` +
       '[data-md-big-in]{position:absolute !important;inset:0 !important;width:100% !important;height:100% !important;max-width:none !important;max-height:none !important;transform:none !important;margin:0 !important;}' +
       '[data-md-big] video[data-md-pop-src]{position:absolute !important;inset:0 !important;width:100% !important;height:100% !important;object-fit:contain !important;transform:none !important;}';
     if (bigStyle.textContent !== css) bigStyle.textContent = css;
@@ -522,10 +539,10 @@ function init() {
     for (let el = video.parentElement; el && el !== tile; el = el.parentElement) el.setAttribute('data-md-big-in', '');
   }
   function shrink() {
-    for (const el of document.querySelectorAll('[data-md-big],[data-md-big-in]')) { el.removeAttribute('data-md-big'); el.removeAttribute('data-md-big-in'); }
+    clearBig();
     if (bigStyle) { bigStyle.remove(); bigStyle = null; }
-  }
-  function focusTick(p, inCall) {
+    if (bigNote) { bigNote.remove(); bigNote = null; }
+  }  function focusTick(p, inCall) {
     if (!focus.active) return;   // the pop-out only opens on demand (button / Ctrl+Shift+P)
     if (!inCall) { exitFocus(false); return; }
     const keep = focus.source && focus.source.isConnected && focus.source.videoWidth > 0;
@@ -533,7 +550,13 @@ function init() {
     if (src && src.video !== focus.source) bindSource(src);
     else if (!src && !keep) { exitFocus(false); return; }
     if (cfg.popoutFullQuality !== false) enlarge(focus.source); else shrink();
-    if (focus.source) popCmd({ cmd: 'res', w: focus.source.videoWidth, h: focus.source.videoHeight });
+    if (focus.source) {
+      const w = focus.source.videoWidth, h = focus.source.videoHeight;
+      if (w >= 1600 || h >= 900) focus.hdAt = focus.hdAt || Date.now();
+      // Meet takes a few seconds to switch to the bigger stream after the tile grows.
+      const loading = cfg.popoutFullQuality !== false && !focus.hdAt && Date.now() - (focus.openedAt || 0) < 15000;
+      popCmd({ cmd: 'res', w, h, loading });
+    }
   }
   // What the page shows, for tuning the detection on real meetings (written to popout-debug.json).
   function debugCandidates(reason) {

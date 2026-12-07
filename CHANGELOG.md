@@ -2,6 +2,11 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] - 2026-12-07
+
+### Changed
+- While a shared screen is popped out, the meeting no longer shows it: it used to be drawn large over the meeting, behind Meet's side panels. A note shows where it was instead. Meet still sends it in full quality.
+- The pop-out bar says "loading full quality…" for the few seconds Meet takes to switch to the sharper stream.
 ## [2.4.0] - 2026-12-07
 
 ### Added
@@ -41,6 +46,7 @@ First tracked version.
 - Home page with quick join and saved meetings.
 - Settings window, tray icon, and self-install to `%LOCALAPPDATA%\Programs\MeetDesk`.
 
+[2.4.1]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.1
 [2.4.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.0
 [2.3.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Dufforth/meetdesk/commits/v2.3.0
