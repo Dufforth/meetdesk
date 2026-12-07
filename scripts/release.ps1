@@ -18,7 +18,7 @@ $start = ($lines | Select-String -Pattern "^## \[$([regex]::Escape($version))\]"
 if (-not $start) { throw "CHANGELOG.md has no '## [$version]' section." }
 $notes = @(); for ($i = $start; $i -lt $lines.Count -and $lines[$i] -notmatch '^## \[|^\[\d'; $i++) { $notes += $lines[$i] }
 $notesFile = Join-Path $env:TEMP "meetdesk-notes-$version.md"
-($notes -join "`n").Trim() | Set-Content $notesFile -Encoding utf8
+[IO.File]::WriteAllText($notesFile, ($notes -join "`n").Trim(), (New-Object Text.UTF8Encoding $false))
 
 Write-Host "Building MeetDesk $version installer..."
 Remove-Item dist -Recurse -Force -ErrorAction SilentlyContinue
