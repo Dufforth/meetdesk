@@ -79,6 +79,33 @@ function providerOf(url) {
   return 'web';
 }
 
+// Calendar and mail links are often wrapped (google.com/url?q=…, Outlook safe links, the Teams
+// launcher page). Unwrap them so a meeting link is recognised as one.
+function unwrapLink(u) {
+  for (let i = 0; i < 3; i++) {
+    let url; try { url = new URL(u); } catch { return u; }
+    const h = url.hostname;
+    let inner = null;
+    if (/(^|\.)google\.[a-z.]+$/.test(h) && url.pathname === '/url') inner = url.searchParams.get('q') || url.searchParams.get('url');
+    else if (/safelinks\.protection\.outlook\.com$/.test(h)) inner = url.searchParams.get('url');
+    else if (/^teams\./.test(h) && /\/dl\/launcher\//.test(url.pathname)) {
+      const rel = url.searchParams.get('url');
+      if (rel) inner = new URL(rel.replace(/^\/_#/, ''), url.origin).href;
+    }
+    if (!inner || !/^https?:/i.test(inner)) return u;
+    u = inner;
+  }
+  return u;
+}
+const isMeetingLink = (u) => {
+  const p = providerOf(u);
+  return (p === 'meet' && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}|^\/lookup\/|^\/new/i.test(new URL(u).pathname))
+    || (p === 'zoom' && /\/(j|w|s|wc)\//.test(u))
+    || (p === 'teams' && /meetup-join|\/meet\//.test(u));
+};
+// Sign-in pop-ups need a real window (they talk back to their opener); everything else opens as a tab.
+const isSignInHost = (u) => /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com|zoom\.us|.*\.zoom\.us)$/i.test(hostOf(u)) && /signin|login|oauth|authorize|ServiceLogin|saml/i.test(u);
+
 function zoomWebUrl(u) {
   try {
     const url = new URL(u);
@@ -434,17 +461,19 @@ function newTab(url, opts = {}) {
   } else {
     wc.setWindowOpenHandler(({ url: u, frameName }) => {
       if (frameName === 'md-popout' && (!u || u === 'about:blank')) return { action: 'allow', overrideBrowserWindowOptions: popoutOptions() };
-      const p = providerOf(u);
+      u = unwrapLink(u);
       // A meeting link clicked inside the calendar or another page opens as its own tab.
-      if (p === 'meet' || (p === 'zoom' && /\/(j|w|s|wc)\//.test(u)) || (p === 'teams' && /meetup-join|\/meet\//.test(u))) {
-        newTab(normalizeInput(u)); return { action: 'deny' };
-      }
-      if (isAllowed(u)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: currentIcon(), webPreferences: { partition: PARTITION } } };
+      if (isMeetingLink(u)) { newTab(normalizeInput(u)); return { action: 'deny' }; }
+      if (isAllowed(u) && isSignInHost(u)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: currentIcon(), webPreferences: { partition: PARTITION } } };
+      // Any other page opens as a tab too, never as a separate window that can't be brought back.
+      if (isAllowed(u)) { newTab(u); return { action: 'deny' }; }
       shell.openExternal(u);
       return { action: 'deny' };
     });
     wc.on('will-navigate', (e, u) => {
       if (/^(msteams|zoommtg|zoomus):/i.test(u)) { e.preventDefault(); return; } // stay in the web client
+      // A meeting link clicked in the calendar opens in a new tab and leaves the calendar where it is.
+      if (providerOf(wc.getURL()) === 'calendar') { const m = unwrapLink(u); if (isMeetingLink(m)) { e.preventDefault(); newTab(normalizeInput(m)); return; } }
       if (isAllowed(u)) return;
       e.preventDefault(); shell.openExternal(u);
     });
@@ -457,7 +486,14 @@ function newTab(url, opts = {}) {
     wc.on('did-navigate-in-page', onNav);
     wc.on('audio-state-changed', (e) => { tab.audible = !!e.audible; sendTabs(); });
     wc.on('render-process-gone', () => { tab.frames.clear(); recompute(tab); });
-    wc.on('did-create-window', (child, { frameName }) => { if (frameName === 'md-popout') setupPopout(tab, child); });
+    wc.on('did-create-window', (child, { frameName }) => {
+      if (frameName === 'md-popout') { setupPopout(tab, child); return; }
+      // A sign-in pop-up that ends up on a meeting page moves into a tab.
+      const toTab = (e, u) => { const m = unwrapLink(u); if (isMeetingLink(m)) { if (e && e.preventDefault) e.preventDefault(); newTab(normalizeInput(m)); setImmediate(() => { if (!child.isDestroyed()) child.close(); }); } };
+      child.webContents.on('will-navigate', toTab);
+      child.webContents.on('will-redirect', toTab);
+      child.webContents.setWindowOpenHandler(({ url: u }) => { u = unwrapLink(u); if (isMeetingLink(u)) newTab(normalizeInput(u)); else if (isAllowed(u)) newTab(u); else shell.openExternal(u); return { action: 'deny' }; });
+    });
     wc.loadURL(url);
   }
   wc.on('before-input-event', handleShortcut);

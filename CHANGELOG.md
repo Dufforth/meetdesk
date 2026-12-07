@@ -2,6 +2,11 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.2] - 2026-12-07
+
+### Fixed
+- Opening a Teams (or Zoom or Meet) meeting from the Calendar tab could open it in a separate window that couldn't be moved back into MeetDesk. Meeting links from the calendar, including Google-wrapped links, Outlook safe links and the Teams launcher page, now open as a new tab, and the calendar stays where it was.
+- Other links that pages open in a new window now open as tabs. Only sign-in pop-ups still get their own window, and if one ends on a meeting page, the meeting moves into a tab.
 ## [2.4.1] - 2026-12-07
 
 ### Changed
@@ -46,6 +51,7 @@ First tracked version.
 - Home page with quick join and saved meetings.
 - Settings window, tray icon, and self-install to `%LOCALAPPDATA%\Programs\MeetDesk`.
 
+[2.4.2]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.2
 [2.4.1]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.1
 [2.4.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.0
 [2.3.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.3.0

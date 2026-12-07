@@ -1,6 +1,6 @@
 {
   "name": "meetdesk",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "Windows desktop app for Google Meet (plus Zoom and Teams web) with tabs, mute control, a mic-live indicator and a pop-out shared screen",
   "main": "main.js",
   "scripts": {
