@@ -1,0 +1,89 @@
+const { session, protocol, net, app } = require('electron');
+const fs = require('fs'); const path = require('path');
+module.exports = (api) => {
+  const iso = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const now = Date.now();
+  const ics = fs.readFileSync(path.join(__dirname, 'cal.ics'), 'utf8')
+    .replace('__S1__', iso(new Date(now + 60000))).replace('__E1__', iso(new Date(now + 1800000)))
+    .replace('__S2__', iso(new Date(now + 3 * 3600000))).replace('__E2__', iso(new Date(now + 4 * 3600000)));
+  const handler = (req) => {
+    const u = new URL(req.url);
+    if (u.pathname.endsWith('manifest.json')) return new Response(JSON.stringify({ icons: [{ src: 'https://www.gstatic.com/test/icon512.png', sizes: '512x512' }] }), { headers: { 'content-type': 'application/json' } });
+    const file = u.hostname === 'meet.google.com' ? 'meet.html' : u.hostname === 'app.zoom.us' ? 'zoom.html' : u.hostname === 'teams.microsoft.com' ? 'teams.html' : null;
+    if (file) return new Response(fs.readFileSync(path.join(__dirname, file)), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    if (u.pathname.endsWith('manifest.json')) return new Response(JSON.stringify({ icons: [{ src: 'https://www.gstatic.com/test/icon512.png', sizes: '512x512' }] }), { headers: { 'content-type': 'application/json' } });
+    if (u.hostname === 'www.gstatic.com') return new Response(fs.readFileSync(path.join(__dirname, '..', 'build', 'icon.png')), { headers: { 'content-type': 'image/png' } });
+    if (['calendar.google.com', 'claude.ai'].includes(u.hostname)) return new Response(`<html><body style="font:20px sans-serif;padding:20px"><h2>${u.hostname}</h2><input placeholder="Paste a meeting link" style="width:400px"></body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    if (u.hostname.endsWith('googleusercontent.com')) return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), { headers: { 'content-type': 'image/png' } });
+    return new Response('blocked in test', { status: 404 });
+  };
+  session.fromPartition(api.PARTITION).protocol.handle('https', handler);
+  session.defaultSession.protocol.handle('https', handler);
+
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const st = (t) => JSON.stringify({ title: t.customTitle || t.title, provider: t.provider, ...t.state, audioMuted: t.audioMuted, speakers: t.speakers.map((s) => s.name), captions: t.captions.length });
+  const shot = async (wc, name) => { try { fs.writeFileSync(path.join(process.env.MEETDESK_SHOTS || require('os').tmpdir(), `md-${name}.png`), (await wc.capturePage()).toPNG()); } catch (e) { console.log('shot fail', name, e.message); } };
+  const log = (...a) => console.log('[T]', ...a);
+
+  app.whenReady().then(async () => {
+    await wait(2500);
+    log('site icon', await api.fetchSiteIcon(true), fs.existsSync(path.join(app.getPath('userData'), 'site-icon.png')));
+    let spk = 0;
+    const meet = api.newTab('https://meet.google.com/abc-defg-hij');
+    meet.view.webContents.on('console-message', (e) => { const m = e.message || ''; if (/error|fail|\[spk\]|\[md\]/i.test(m) && (spk++ < 3 || !/spk/.test(m))) log('console:', m); });
+    await wait(4000);
+    log('meet', st(meet));
+    api.toggleCaptions(meet); await wait(2500);
+    const menuOpened = await meet.view.webContents.executeJavaScript('window.__menuOpened||0');
+    const capHidden = await meet.view.webContents.executeJavaScript(`(()=>{const b=document.querySelector('.a4cQT');return b?getComputedStyle(b).display:'none-found'})()`);
+    log('captions open', api.widgets.captions.isVisible(), 'captionsOn', meet.state.captionsOn, 'menuClicked', menuOpened, 'meetCaptionBox', capHidden, 'blocks', JSON.stringify(meet.captions));
+    api.win.hide(); await wait(1500);
+    log('status visible', api.widgets.status.isVisible(), api.widgets.status.getBounds(), 'speakers visible', api.widgets.speakers.isVisible(), JSON.stringify(meet.speakers.map((s) => s.name)));
+    await wait(1200);
+    log('status speaker chip', await api.widgets.status.webContents.executeJavaScript(`(()=>{const s=document.getElementById('spk');return s.classList.contains('on')+' '+document.getElementById('spkNm').textContent+' '+(document.getElementById('spkAv').style.backgroundImage?'avatar':'initial')})()`), 'size', api.widgets.status.getBounds());
+    await shot(api.widgets.status.webContents, 'status');
+    await shot(api.widgets.speakers.webContents, 'speakers');
+    await shot(api.widgets.captions.webContents, 'captions');
+    api.win.show(); await wait(800);
+    const popInfo = async () => {
+      const c = meet.popout;
+      if (!c || c.isDestroyed()) return 'no popout window';
+      const v = await c.webContents.executeJavaScript(`(()=>{const v=document.querySelector('video');return v?v.videoWidth+'x'+v.videoHeight+' paused='+v.paused:'no video'})()`);
+      return `open title="${c.getTitle()}" bounds=${JSON.stringify(c.getBounds())} video=${v}`;
+    };
+    log('auto popout', meet.state.focusActive, 'presenting', meet.state.presenting, await popInfo());
+    if (meet.popout) await shot(meet.popout.webContents, 'popout');
+    meet.view.webContents.send('call:focus'); await wait(1000);
+    log('after manual close', meet.state.focusActive, await popInfo());
+    meet.view.webContents.send('call:focus'); await wait(1500);
+    log('after manual open', meet.state.focusActive, await popInfo());
+    if (meet.popout) { meet.popout.setBounds({ x: 120, y: 90, width: 700, height: 420 }); meet.popout.emit('moved'); await wait(600); }
+    log('saved popout pos', JSON.stringify(api.settings.widgetPos.popout));
+    if (meet.popout) meet.popout.close(); await wait(1500);
+    log('after closing window with X', meet.state.focusActive, await popInfo());
+    for (let i = 0; i < 2; i++) { meet.view.webContents.send('call:focus'); await wait(1500); log('reopen', i, await popInfo()); if (meet.popout) { meet.popout.emit('moved'); await wait(400); log('saved', JSON.stringify(api.settings.widgetPos.popout)); meet.view.webContents.send('call:focus'); await wait(800); } }
+    api.toggleCaptions(meet); await wait(2500);
+    log('captions closed', api.widgets.captions.isVisible(), 'captionsOn', meet.state.captionsOn);
+    const zoom = api.newTab(api.normalizeInput('https://us02web.zoom.us/j/81234567890?pwd=abc'));
+    const teams = api.newTab('https://teams.microsoft.com/l/meetup-join/xyz');
+    await wait(3000);
+    log('order before', api.tabs.map((t) => t.title).join(' | '));
+    require('electron').ipcMain.emit('md:reorder', {}, [teams.id, meet.id, zoom.id]);
+    log('order after', api.tabs.map((t) => t.title).join(' | '));
+    require('electron').ipcMain.emit('md:invite-claude', {});
+    await wait(3000);
+    const ct = api.tabs.find((t) => t.provider === 'claude');
+    log('claude tab', !!ct, ct && await ct.view.webContents.executeJavaScript('document.querySelector("input").value'));
+    api.activateTab(api.tabs[0].id); await wait(2500);
+    require('electron').ipcMain.emit('md:open-calendar', {}); await wait(1000);
+    log('calendar tab', api.tabs.filter((t) => t.provider === 'calendar').map((t) => t.view.webContents.getURL()).join(','));
+    require('electron').ipcMain.emit('md:save-meeting', {}, 'Daily stand-up', 'abc-defg-hij');
+    require('electron').ipcMain.emit('md:save-meeting', {}, 'Client sync', 'https://us02web.zoom.us/j/81234567890?pwd=abc');
+    api.activateTab(api.tabs[0].id); await wait(1000);
+    await shot(api.tabs[0].view.webContents, 'home');
+    await shot(api.win.webContents, 'bar');
+    api.openSettings('widgets'); await wait(1500);
+    await shot(api.settingsWin.webContents, 'settings');
+    app.exit(0);
+  });
+};

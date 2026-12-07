@@ -1,0 +1,33 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Meet - abc-defg-hij</title>
+<link rel="manifest" href="/_/MeetingsDesktopUi/manifest.json">
+<style>body{background:#202124;color:#fff;font-family:sans-serif;margin:0} .oZRSLe{display:inline-block;width:300px;height:200px;margin:5px;background:#333;position:relative;vertical-align:top} .p2hjYe video{width:100%;height:100%} .ctrl{position:fixed;bottom:0;left:0;right:0;height:80px;background:#111}</style></head><body>
+<div class="oZRSLe" data-participant-id="spaces/x/devices/1"><div jsname="QgSmzd" jscontroller="YQvg8b" class="DYfzY cYKTje gjg47c"></div><span class="notranslate">Alex Kim</span><button aria-label="More options for Alex Kim"><i aria-hidden="true">more_vert</i></button></div>
+<div class="oZRSLe" data-participant-id="spaces/x/devices/2"><img src="https://lh3.googleusercontent.com/a/ana=s160-p-k-no-mo"><div jsname="QgSmzd" jscontroller="YQvg8b" id="anaInd" class="DYfzY cYKTje gjg47c"></div><span>Others might still see your full video.</span><span class="notranslate">Ana López</span><div aria-hidden="true">Ana López</div></div>
+<div class="oZRSLe" data-participant-id="spaces/x/devices/3"><div jsname="QgSmzd" jscontroller="YQvg8b" class="DYfzY cYKTje gjg47c"></div><span class="notranslate">Bob Smith</span></div>
+<div class="oZRSLe" data-participant-id="spaces/x/devices/4" style="width:600px;height:340px"><span class="notranslate">Ana López (Presentation)</span><div class="p2hjYe" data-ssrc="1"><video id="pv" autoplay muted></video></div></div>
+<div class="fJsklc" style="bottom: 80px; inset-inline: 0px; position:fixed; left:0; right:0"><div class="a4cQT"><div class="iOzk7" jsname="dsyhDe" id="capHost" style="height:120px;background:#000"></div></div></div>
+<div class="ctrl" role="region" aria-label="Call controls">
+<button jsname="hw0c9" id="m" data-is-muted="true" aria-label="Turn on microphone (ctrl + d)">mic</button>
+<button jsname="psRWwc" data-is-muted="true" aria-label="Turn on camera (ctrl + e)">cam</button>
+<button aria-label="Captions and translation" aria-pressed="false" id="ccmenu">translate_cc</button>
+<button jsname="CQylAd" aria-label="Leave call">call_end</button></div>
+<script>
+const m=document.getElementById('m');
+m.onclick=()=>{const muted=m.getAttribute('data-is-muted')!=='true';m.setAttribute('data-is-muted',String(muted));m.setAttribute('aria-label',muted?'Turn on microphone (ctrl + d)':'Turn off microphone (ctrl + d)');};
+// The bottom-bar captions button only opens a menu, like real Meet.
+document.getElementById('ccmenu').onclick=()=>{window.__menuOpened=(window.__menuOpened||0)+1;};
+let captionsOn=false, w=0, timer=null;
+function setCaptions(on){captionsOn=on;const host=document.getElementById('capHost');
+  if(on){host.innerHTML='<div role="region" aria-label="Captions" class="vNKgIf"><div class="blk"><img src="https://lh3.googleusercontent.com/a/ana=s40"><div><span>Ana López</span></div><div><span id="ct">Hola</span></div></div><button aria-label="Jump to most recent captions"><i aria-hidden="true">arrow_downward</i><span aria-hidden="true">Jump to bottom</span></button></div>';
+    const words=['Hola a todos','hoy vamos a revisar','el plan del trimestre'];timer=setInterval(()=>{const c=document.getElementById('ct');if(c)c.textContent=words.slice(0,(w++%3)+1).join(' ');},500);}
+  else{host.innerHTML='';clearInterval(timer);}}
+document.addEventListener('keydown',e=>{if(e.key==='c'||e.key==='C'){setCaptions(!captionsOn);}});
+// Ana talks on and off
+setInterval(()=>{document.getElementById('anaInd').classList.toggle('gjg47c', Math.floor(Date.now()/2500)%2===1);},200);
+document.getElementById('anaInd').classList.remove('gjg47c');
+const c=document.createElement('canvas');c.width=1920;c.height=1080;const g=c.getContext('2d');let f=0;
+setInterval(()=>{g.fillStyle='#234';g.fillRect(0,0,1920,1080);g.fillStyle='#fff';g.font='120px sans-serif';g.fillText('SHARED SCREEN '+(f++),200,560);},100);
+// Like real Meet the video element may not expose srcObject to us: hide it behind captureStream only.
+const pv=document.getElementById('pv'); pv.srcObject=c.captureStream(10);
+navigator.mediaDevices.getUserMedia({audio:true}).then(s=>window.__s=s).catch(e=>console.log('gum fail',e));
+</script></body></html>

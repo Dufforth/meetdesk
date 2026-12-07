@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src https: data:">
+<style>
+  html,body { margin:0; background:transparent; overflow:hidden; font:13px "Segoe UI", system-ui, sans-serif; user-select:none; color:#fff; }
+  #wrap { margin:5px; padding:6px; border-radius:14px; background:rgba(24,25,28,.88); box-shadow:0 2px 10px rgba(0,0,0,.45); cursor:grab; }
+  .hdr { font-size:10px; letter-spacing:.6px; text-transform:uppercase; color:#9aa0a6; padding:0 4px 4px; display:flex; justify-content:space-between; }
+  .p { display:flex; align-items:center; gap:9px; padding:4px; border-radius:10px; }
+  .av { width:30px; height:30px; border-radius:50%; flex-shrink:0; display:grid; place-items:center; font-weight:700; font-size:13px; background:#5f6368; background-size:cover; background-position:center;
+        box-shadow:0 0 0 2px #23a55a, 0 0 8px 2px rgba(35,165,90,.6); animation:ring 1s infinite; }
+  @keyframes ring { 50% { box-shadow:0 0 0 3px #23a55a, 0 0 12px 3px rgba(35,165,90,.75); } }
+  .nm { min-width:0; line-height:1.2; }
+  .nm b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  .nm span { display:block; font-size:11px; color:#9aa0a6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+  <div id="wrap" data-drag data-click title="Click to open the meeting · drag to move"><div class="hdr"><span>Speaking</span><span>⋮⋮</span></div><div id="list"></div></div>
+<script src="drag.js"></script>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+  const colors = ['#1e8e6e','#8e44ad','#d35400','#2980b9','#c0392b','#16a085','#7f8c8d'];
+  const color = (s) => colors[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % colors.length];
+  document.getElementById('wrap').addEventListener('md-click', () => md.send('md:status-show', null));
+  md.on('md:speakers', (people) => {
+    document.getElementById('list').innerHTML = people.map((p) => {
+      const safeAvatar = p.avatar && /^https:\/\//.test(p.avatar) ? p.avatar.replace(/["'()\\]/g, '') : null;
+      const av = safeAvatar ? `<div class="av" style="background-image:url('${safeAvatar}')"></div>`
+        : `<div class="av" style="background:${color(p.name)}">${esc((p.name || '?').trim()[0] || '?').toUpperCase()}</div>`;
+      return `<div class="p">${av}<div class="nm"><b>${esc(p.name)}</b>${p.multi ? `<span>${esc(p.meeting)}</span>` : ''}</div></div>`;
+    }).join('');
+    requestAnimationFrame(() => md.send('md:widget-size', null, document.getElementById('wrap').offsetHeight + 10));
+  });
+</script>
+</body>
+</html>

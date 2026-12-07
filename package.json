@@ -1,0 +1,54 @@
+{
+  "name": "meetdesk",
+  "version": "2.3.0",
+  "description": "Windows desktop app for Google Meet (plus Zoom and Teams web) with tabs, mute control, a mic-live indicator and a pop-out shared screen",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:dir": "electron-builder --win dir --x64",
+    "update": "powershell -ExecutionPolicy Bypass -File scripts/update.ps1",
+    "release": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1"
+  },
+  "author": "Pablo Huanca",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Dufforth/meetdesk.git" },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "MeetDesk",
+  "build": {
+    "appId": "com.meetdesk.app",
+    "productName": "MeetDesk",
+    "files": [
+      "main.js",
+      "preload-*.js",
+      "ui/**",
+      "assets/**"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "MeetDesk",
+      "artifactName": "MeetDesk-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "MeetDesk-Portable-${version}.${ext}"
+    }
+  }
+}

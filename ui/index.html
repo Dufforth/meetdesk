@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>MeetDesk</title>
+<style>
+  :root { --bg:#1b1c1e; --bar:#26272a; --tab:#303134; --tab-active:#45474b; --text:#e8eaed; --dim:#9aa0a6; --live:#e5484d; --warn:#f5a524; --ok:#1e8e6e; --accent:#8ab4f8; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px "Segoe UI", system-ui, sans-serif; user-select:none; overflow:hidden; }
+  #bar { height:46px; display:flex; align-items:center; gap:6px; padding:0 8px; background:var(--bar); border-bottom:1px solid #000; }
+  #tabs { display:flex; gap:4px; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none; align-items:center; }
+  #tabs::-webkit-scrollbar { display:none; }
+  .tab { position:relative; display:flex; align-items:center; gap:5px; height:32px; padding:0 4px 0 6px; border-radius:8px; background:var(--tab); cursor:pointer; min-width:110px; max-width:230px; flex-shrink:0; border:1px solid transparent; }
+  .tab:hover { background:#3a3b3e; }
+  .tab.active { background:var(--tab-active); border-color:#80868b; }
+  .tab.active::after { content:""; position:absolute; left:10px; right:10px; bottom:-1px; height:2px; border-radius:2px; background:var(--accent); }
+  .tab.live { border-color:var(--live); box-shadow:0 0 0 1px var(--live) inset; }
+  .tab.warn { border-color:var(--warn); box-shadow:0 0 0 1px var(--warn) inset; }
+  .tab.home { min-width:0; padding:0 10px; }
+  .tab.dragging { opacity:.85; box-shadow:0 4px 12px rgba(0,0,0,.5); z-index:2; cursor:grabbing; }
+  .tab .name { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tab .name input { width:100%; background:#202124; color:var(--text); border:1px solid var(--accent); border-radius:4px; font:inherit; padding:1px 4px; outline:none; }
+  .prov { font-size:10px; font-weight:700; border-radius:4px; padding:1px 4px; flex-shrink:0; letter-spacing:.3px; }
+  .prov.meet { background:#1e8e6e33; color:#5fd3b0; } .prov.zoom { background:#2d8cff33; color:#7ab8ff; } .prov.teams { background:#7b83eb33; color:#aab0ff; } .prov.calendar { background:#8ab4f833; color:#8ab4f8; }
+  .ib { width:24px; height:24px; border-radius:50%; border:none; display:grid; place-items:center; cursor:pointer; padding:0; flex-shrink:0; background:transparent; color:var(--dim); }
+  .ib:hover { background:#5f6368; color:#fff; }
+  .ib svg { width:15px; height:15px; fill:currentColor; }
+  .ib.mic-live { background:var(--live); color:#fff; animation:pulse 1.4s infinite; }
+  .ib.mic-muted { background:#5f6368; color:#fff; }
+  .ib.mic-warn { background:var(--warn); color:#202124; animation:pulse-w .8s infinite; }
+  .ib.aud-off { color:var(--live); }
+  .ib.aud-on { color:#fff; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(229,72,77,.7)} 70%{box-shadow:0 0 0 7px rgba(229,72,77,0)} 100%{box-shadow:0 0 0 0 rgba(229,72,77,0)} }
+  @keyframes pulse-w { 0%{box-shadow:0 0 0 0 rgba(245,165,36,.8)} 70%{box-shadow:0 0 0 7px rgba(245,165,36,0)} 100%{box-shadow:0 0 0 0 rgba(245,165,36,0)} }
+  .x { width:20px; height:20px; border:none; background:none; color:var(--dim); border-radius:4px; cursor:pointer; font-size:15px; line-height:1; flex-shrink:0; }
+  .x:hover { background:#5f6368; color:#fff; }
+  #join { display:flex; gap:4px; flex-shrink:0; }
+  #join input { width:210px; height:30px; border-radius:8px; border:1px solid #5f6368; background:#202124; color:var(--text); padding:0 10px; outline:none; font:inherit; }
+  #join input:focus { border-color:var(--accent); }
+  button.btn { height:30px; border-radius:8px; border:none; padding:0 10px; cursor:pointer; font:inherit; color:#fff; background:#3c4043; flex-shrink:0; display:flex; align-items:center; gap:5px; }
+  button.btn svg { width:16px; height:16px; fill:currentColor; }
+  button.btn:hover:not(:disabled) { filter:brightness(1.25); }
+  button.btn:disabled { opacity:.35; cursor:default; }
+  button.btn.on { background:#8ab4f8; color:#202124; }
+  button.primary { background:var(--ok); }
+  #muteAll { background:var(--live); display:none; }
+  #muteAll.show { display:flex; }
+  .sep { width:1px; height:22px; background:#5f6368; flex-shrink:0; }
+  @media (max-width: 1450px) { button.btn .lbl { display:none; } #join input { width:170px; } }
+  #toast { position:fixed; left:50%; top:7px; transform:translateX(-50%); background:#e8eaed; color:#202124; padding:8px 14px; border-radius:8px; font-weight:600; box-shadow:0 4px 14px rgba(0,0,0,.5); opacity:0; transition:opacity .2s; pointer-events:none; z-index:10; max-width:70%; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <div id="tabs"></div>
+    <form id="join">
+      <input id="joinInput" placeholder="Meet / Zoom / Teams link or code (Ctrl+T)" spellcheck="false">
+      <button class="btn primary" type="submit" title="Open in a new tab">+ Open</button>
+    </form>
+    <button class="btn" id="muteAll" title="Mute my microphone in every meeting">Mute all</button>
+    <div class="sep"></div>
+    <button class="btn" id="cc" title="Live captions in a floating window (Google Meet)"><svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg><span class="lbl">CC</span></button>
+    <button class="btn" id="focus" title="Pop out the shared screen into its own window you can move to any monitor, resize or make full screen (Google Meet, Ctrl+Shift+P)"><svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg><span class="lbl">Pop out</span></button>
+    <button class="btn" id="claude" title="Invite Claude to this meeting (opens Claude Meetings with this meeting's link)"><svg viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg><span class="lbl">Invite Claude</span></button>
+    <button class="btn" id="cal" title="Open Google Calendar in a tab"><svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM7 12h5v5H7z"/></svg></button>
+    <button class="btn" id="settings" title="Settings (Ctrl+,)"><svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.93 2h-3.86a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.47a.48.48 0 0 0 .12.61l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.86c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
+  </div>
+  <div id="toast"></div>
+<script>
+const ICON = {
+  micOn: '<svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3 3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></svg>',
+  volOn: '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>',
+  volOff: '<svg viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>',
+};
+const PROV = { meet: 'MEET', zoom: 'ZOOM', teams: 'TEAMS', calendar: 'CAL' };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const tabsEl = document.getElementById('tabs');
+const $ = (id) => document.getElementById(id);
+let state = { tabs: [], activeId: null, captionsOpen: false };
+let renaming = null;
+
+let drag = null, suppressClick = false;
+function render() {
+  if (renaming || (drag && drag.started)) return;
+  const { tabs, activeId } = state;
+  $('muteAll').classList.toggle('show', tabs.some((t) => t.live));
+  tabsEl.innerHTML = tabs.map((t) => {
+    if (t.kind === 'home') return `<div class="tab home ${t.id === activeId ? 'active' : ''}" data-id="${t.id}" title="Home — saved meetings and calendar"><span class="ib" style="pointer-events:none;color:#e8eaed">${ICON.home}</span>Home</div>`;
+    const cls = [t.id === activeId ? 'active' : '', t.talkingMuted ? 'warn' : t.live ? 'live' : ''].join(' ');
+    const mic = !t.inCall ? '' : `<button class="ib ${t.talkingMuted ? 'mic-warn' : t.live ? 'mic-live' : 'mic-muted'}" data-mic="${t.id}" title="${t.talkingMuted ? 'You are talking but muted — click to unmute' : t.live ? 'Microphone ON — click to mute' : 'Muted — click to unmute'}">${t.live ? ICON.micOn : ICON.micOff}</button>`;
+    const showAudio = t.audioMuted || t.audible || t.inCall;
+    const aud = showAudio ? `<button class="ib ${t.audioMuted ? 'aud-off' : 'aud-on'}" data-aud="${t.id}" title="${t.audioMuted ? 'Meeting audio muted — click to hear it again' : 'Mute this meeting\'s audio (Ctrl+Shift+A)'}">${t.audioMuted ? ICON.volOff : ICON.volOn}</button>` : '';
+    const prov = PROV[t.provider] ? `<span class="prov ${t.provider}">${PROV[t.provider]}</span>` : '';
+    return `<div class="tab ${cls}" data-id="${t.id}" title="${esc(t.title)} — drag to reorder, double-click to rename, right-click for options">
+      ${mic}${prov}<span class="name" data-name="${t.id}">${esc(t.title)}</span>${aud}
+      <button class="x" data-close="${t.id}" title="Close (Ctrl+W)">×</button></div>`;
+  }).join('');
+  const act = tabs.find((t) => t.id === activeId);
+  const isMeet = act && act.provider === 'meet';
+  const isCallTab = act && ['meet', 'zoom', 'teams'].includes(act.provider);
+  $('cc').disabled = !isMeet;
+  $('cc').classList.toggle('on', !!(state.captionsOpen && isMeet && act.captionsOn));
+  $('focus').disabled = !isMeet || !act.inCall;
+  $('focus').classList.toggle('on', !!(act && act.focusActive));
+  $('claude').disabled = !isCallTab;
+}
+
+md.on('md:tabs', (d) => { state = d; render(); });
+
+// Drag tabs to reorder them (Home stays first).
+tabsEl.addEventListener('pointerdown', (e) => {
+  const tab = e.target.closest('.tab');
+  if (!tab || e.button !== 0 || tab.classList.contains('home') || e.target.closest('button, input')) return;
+  drag = { tab, x: e.clientX, started: false, pid: e.pointerId };
+});
+window.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (!drag.started) {
+    if (Math.abs(e.clientX - drag.x) < 6) return;
+    drag.started = true;
+    drag.tab.classList.add('dragging');
+    try { drag.tab.setPointerCapture(drag.pid); } catch {}
+  }
+  const others = [...tabsEl.querySelectorAll('.tab:not(.home)')].filter((t) => t !== drag.tab);
+  let before = null;
+  for (const o of others) { const r = o.getBoundingClientRect(); if (e.clientX < r.left + r.width / 2) { before = o; break; } }
+  if (before) { if (drag.tab.nextSibling !== before) tabsEl.insertBefore(drag.tab, before); }
+  else if (tabsEl.lastElementChild !== drag.tab) tabsEl.appendChild(drag.tab);
+});
+window.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.started) return;
+  d.tab.classList.remove('dragging');
+  suppressClick = true; setTimeout(() => { suppressClick = false; }, 0);
+  const ids = [...tabsEl.querySelectorAll('.tab:not(.home)')].map((t) => Number(t.dataset.id));
+  state.tabs = [...state.tabs.filter((t) => t.kind === 'home'), ...ids.map((id) => state.tabs.find((t) => t.id === id)).filter(Boolean)];
+  md.send('md:reorder', ids);
+  render();
+});
+
+tabsEl.addEventListener('click', (e) => {
+  if (suppressClick || e.target.closest('input')) return;
+  const mic = e.target.closest('[data-mic]'), aud = e.target.closest('[data-aud]'), close = e.target.closest('[data-close]'), tab = e.target.closest('.tab');
+  if (mic) return md.send('md:toggle-mute', Number(mic.dataset.mic));
+  if (aud) return md.send('md:toggle-audio', Number(aud.dataset.aud));
+  if (close) return md.send('md:close', Number(close.dataset.close));
+  if (tab) md.send('md:activate', Number(tab.dataset.id));
+});
+tabsEl.addEventListener('auxclick', (e) => { const tab = e.target.closest('.tab'); if (e.button === 1 && tab) md.send('md:close', Number(tab.dataset.id)); });
+tabsEl.addEventListener('contextmenu', (e) => { const tab = e.target.closest('.tab'); if (tab) { e.preventDefault(); md.send('md:tab-menu', Number(tab.dataset.id)); } });
+tabsEl.addEventListener('dblclick', (e) => { const n = e.target.closest('[data-name]'); if (n) startRename(Number(n.dataset.name)); });
+
+function startRename(id) {
+  render();
+  const el = tabsEl.querySelector(`[data-name="${id}"]`);
+  const t = state.tabs.find((x) => x.id === id);
+  if (!el || !t) return;
+  renaming = id;
+  el.innerHTML = `<input value="${esc(t.title)}" maxlength="60">`;
+  const inp = el.querySelector('input');
+  inp.focus(); inp.select();
+  const done = (save) => { if (renaming !== id) return; renaming = null; if (save) md.send('md:rename', id, inp.value); render(); };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); e.stopPropagation(); });
+  inp.addEventListener('blur', () => done(true));
+}
+md.on('md:start-rename', startRename);
+
+const input = $('joinInput');
+$('join').addEventListener('submit', (e) => { e.preventDefault(); md.send('md:new-tab', input.value); input.value = ''; input.blur(); });
+md.on('md:focus-join', () => { input.focus(); input.select(); });
+$('muteAll').onclick = () => md.send('md:mute-all');
+$('cc').onclick = () => md.send('md:captions-toggle');
+$('focus').onclick = () => md.send('md:focus-toggle');
+$('claude').onclick = () => md.send('md:invite-claude');
+$('cal').onclick = () => md.send('md:open-calendar');
+$('settings').onclick = () => md.send('md:open-settings');
+
+let toastTimer;
+md.on('md:toast', (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4000); });
+</script>
+</body>
+</html>

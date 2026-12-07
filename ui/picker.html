@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<style>
+  html,body { margin:0; height:100%; background:#1f1f1f; color:#e8eaed; font:13px "Segoe UI", system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { padding:14px 18px 6px; font-size:16px; }
+  .tabs { display:flex; gap:6px; padding:0 18px 10px; }
+  .tabs button { background:#303134; color:#e8eaed; border:1px solid #5f6368; border-radius:16px; padding:5px 14px; cursor:pointer; font:inherit; }
+  .tabs button.on { background:#8ab4f8; color:#202124; border-color:#8ab4f8; }
+  #grid { flex:1; overflow:auto; display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding:4px 18px; align-content:start; }
+  .src { border:2px solid transparent; border-radius:8px; padding:6px; cursor:pointer; background:#2a2b2e; }
+  .src:hover { border-color:#5f6368; }
+  .src.sel { border-color:#8ab4f8; }
+  .src img.t { width:100%; aspect-ratio:16/9; object-fit:contain; background:#000; border-radius:4px; display:block; }
+  .src .n { display:flex; gap:6px; align-items:center; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .src .n img { width:16px; height:16px; }
+  footer { display:flex; align-items:center; gap:8px; padding:12px 18px; border-top:1px solid #303134; }
+  footer label { flex:1; color:#bdc1c6; }
+  footer button { border:none; border-radius:16px; padding:8px 18px; cursor:pointer; font:inherit; font-weight:600; }
+  #share { background:#8ab4f8; color:#202124; } #share:disabled { opacity:.4; cursor:default; }
+  #cancel { background:#3c4043; color:#e8eaed; }
+</style>
+</head>
+<body>
+  <header>Choose what to share</header>
+  <div class="tabs"><button data-k="screen" class="on">Entire screen</button><button data-k="window">Window</button></div>
+  <div id="grid"></div>
+  <footer>
+    <label><input type="checkbox" id="audio"> Also share computer audio</label>
+    <button id="cancel">Cancel</button><button id="share" disabled>Share</button>
+  </footer>
+<script>
+  let sources = [], kind = 'screen', sel = null;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+  function render() {
+    const list = sources.filter((s) => (kind === 'screen') === s.isScreen);
+    document.getElementById('grid').innerHTML = list.map((s) =>
+      `<div class="src ${sel === s.id ? 'sel' : ''}" data-id="${esc(s.id)}"><img class="t" src="${s.thumb}"><div class="n">${s.icon ? `<img src="${s.icon}">` : ''}${esc(s.name)}</div></div>`).join('');
+    document.getElementById('share').disabled = !sel;
+  }
+  pk.onSources((s) => { sources = s; render(); });
+  document.querySelector('.tabs').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    kind = b.dataset.k; sel = null;
+    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    render();
+  };
+  document.getElementById('grid').onclick = (e) => { const s = e.target.closest('.src'); if (s) { sel = s.dataset.id; render(); } };
+  document.getElementById('grid').ondblclick = (e) => { const s = e.target.closest('.src'); if (s) pk.choose({ id: s.dataset.id, audio: document.getElementById('audio').checked }); };
+  document.getElementById('share').onclick = () => sel && pk.choose({ id: sel, audio: document.getElementById('audio').checked });
+  document.getElementById('cancel').onclick = () => pk.choose(null);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') pk.choose(null); });
+</script>
+</body>
+</html>

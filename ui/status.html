@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src https: data:">
+<style>
+  html,body { margin:0; background:transparent; overflow:hidden; font:12px "Segoe UI", system-ui, sans-serif; user-select:none; }
+  .pill { margin:4px; height:32px; display:inline-flex; align-items:center; gap:7px; padding:0 12px 0 4px; border-radius:16px; color:#fff; max-width:440px; box-sizing:border-box;
+          box-shadow:0 2px 8px rgba(0,0,0,.4); cursor:pointer; }
+  .pill.live { background:#c9252c; }
+  .pill.muted { background:rgba(32,33,36,.94); border:1px solid #4a4d52; }
+  .pill.warn { background:#f5a524; color:#202124; animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 4px rgba(245,165,36,.35); } }
+  .mic { width:24px; height:24px; border-radius:50%; border:none; display:grid; place-items:center; cursor:pointer; flex-shrink:0; padding:0; }
+  .mic svg { width:14px; height:14px; fill:currentColor; }
+  .live .mic { background:#fff; color:#c9252c; }
+  .muted .mic { background:#5f6368; color:#fff; }
+  .warn .mic { background:#202124; color:#f5a524; }
+  .txt { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .txt b { font-weight:700; }
+  .dot { width:7px; height:7px; border-radius:50%; background:#fff; flex-shrink:0; animation:blink 1s infinite; }
+  .muted .dot, .warn .dot { display:none; }
+  @keyframes blink { 50% { opacity:.25; } }
+  .spk { display:none; align-items:center; gap:6px; min-width:0; max-width:150px; padding-left:8px; margin-left:2px; border-left:1px solid rgba(255,255,255,.3); }
+  .warn .spk { border-left-color:rgba(0,0,0,.25); }
+  .spk.on { display:inline-flex; }
+  .spk .av { width:22px; height:22px; border-radius:50%; flex-shrink:0; display:grid; place-items:center; font-weight:700; font-size:11px; color:#fff;
+             background:#5f6368 center/cover no-repeat; box-shadow:0 0 0 2px #23a55a, 0 0 6px 1px rgba(35,165,90,.7); animation:ring 1s infinite; }
+  @keyframes ring { 50% { box-shadow:0 0 0 2.5px #23a55a, 0 0 9px 2px rgba(35,165,90,.85); } }
+  .spk .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+</style>
+</head>
+<body>
+  <div class="pill muted" id="pill" data-drag data-click title="Click to open the meeting · drag to move">
+    <button class="mic" id="mic"></button>
+    <span class="dot"></span>
+    <span class="txt" id="txt"></span>
+    <span class="spk" id="spk" title="Talking now"><span class="av" id="spkAv"></span><span class="nm" id="spkNm"></span></span>
+  </div>
+<script src="drag.js"></script>
+<script>
+  const ON = '<svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>';
+  const OFF = '<svg viewBox="0 0 24 24"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3 3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></svg>';
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+  const colors = ['#1e8e6e','#8e44ad','#d35400','#2980b9','#c0392b','#16a085','#7f8c8d'];
+  const color = (s) => colors[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % colors.length];
+  const spk = document.getElementById('spk'), spkAv = document.getElementById('spkAv'), spkNm = document.getElementById('spkNm');
+  // Who is talking: the first speaker (+N if several). Kept on screen ~1.5 s after they stop so it doesn't flicker.
+  let spkKey = '', spkHold = null;
+  function showSpeakers(list) {
+    if (!list || !list.length) {
+      if (spk.classList.contains('on') && !spkHold) spkHold = setTimeout(() => { spkHold = null; spkKey = ''; spk.classList.remove('on'); resize(); }, 1500);
+      return;
+    }
+    clearTimeout(spkHold); spkHold = null;
+    const p = list[0], name = (p.name || 'Someone').trim();
+    const key = name + '|' + (p.avatar || '') + '|' + list.length;
+    if (key === spkKey && spk.classList.contains('on')) return;
+    spkKey = key;
+    const safe = p.avatar && /^https:\/\//.test(p.avatar) ? p.avatar.replace(/["'()\\\\]/g, '') : null;
+    if (safe) { spkAv.style.background = ''; spkAv.style.backgroundImage = `url('${safe}')`; spkAv.textContent = ''; }
+    else { spkAv.style.backgroundImage = ''; spkAv.style.background = color(name); spkAv.textContent = (name[0] || '?').toUpperCase(); }
+    spkNm.textContent = name + (list.length > 1 ? ` +${list.length - 1}` : '');
+    spk.title = list.map((x) => x.name).join(', ') + ' talking';
+    spk.classList.add('on');
+    resize();
+  }
+  const resize = () => requestAnimationFrame(() => md.send('md:widget-size', pill.offsetWidth + 8, pill.offsetHeight + 8));
+  let current = null;
+  const pill = document.getElementById('pill'), txt = document.getElementById('txt'), mic = document.getElementById('mic');
+  md.on('md:status', ({ calls, hotkey }) => {
+    const c = calls[0];
+    current = c ? c.id : null;
+    if (!c) return;
+    const more = calls.length > 1 ? ` +${calls.length - 1}` : '';
+    const name = esc(c.title) + (c.audioMuted ? ' 🔇' : '') + more;
+    if (c.talkingMuted) { pill.className = 'pill warn'; txt.innerHTML = `<b>You're muted!</b> · ${name}`; }
+    else if (!c.muted) { pill.className = 'pill live'; txt.innerHTML = `<b>Mic on</b> · ${name}`; }
+    else { pill.className = 'pill muted'; txt.innerHTML = `<b>Muted</b> · ${name}`; }
+    mic.innerHTML = c.muted ? OFF : ON;
+    mic.title = (c.muted ? 'Unmute' : 'Mute') + ` (${hotkey})`;
+    showSpeakers(calls.flatMap((x) => x.speakers || []));
+    resize();
+  });
+  mic.onclick = (e) => { e.stopPropagation(); current && md.send('md:status-toggle-mic', current); };
+  pill.addEventListener('md-click', () => md.send('md:status-show', current));
+</script>
+</body>
+</html>

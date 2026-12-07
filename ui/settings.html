@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>MeetDesk settings</title>
+<style>
+  :root { --bg:#1b1c1e; --card:#26272a; --line:#3c4043; --text:#e8eaed; --dim:#9aa0a6; --accent:#8ab4f8; --ok:#1e8e6e; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px "Segoe UI", system-ui, sans-serif; }
+  body { display:flex; }
+  nav { width:190px; flex-shrink:0; padding:18px 10px; border-right:1px solid var(--line); background:#202124; }
+  nav h1 { font-size:16px; margin:0 10px 14px; font-weight:600; }
+  nav a { display:block; padding:8px 10px; border-radius:8px; color:var(--text); text-decoration:none; margin-bottom:2px; cursor:pointer; }
+  nav a:hover { background:#2f3034; }
+  nav a.on { background:#8ab4f833; color:var(--accent); }
+  main { flex:1; overflow:auto; padding:22px 28px 40px; }
+  h2 { font-size:18px; font-weight:600; margin:0 0 14px; }
+  .row { display:flex; align-items:center; gap:16px; padding:13px 0; border-bottom:1px solid #2f3034; }
+  .row .l { flex:1; min-width:0; }
+  .row .l b { display:block; font-weight:500; }
+  .row .l span { display:block; color:var(--dim); font-size:12.5px; margin-top:2px; line-height:1.45; }
+  .row.col { flex-direction:column; align-items:stretch; gap:8px; }
+  select { max-width:300px; flex-shrink:0; }
+  select, input[type=text], input[type=number] { height:32px; border-radius:8px; border:1px solid #5f6368; background:#202124; color:var(--text); padding:0 10px; font:inherit; outline:none; }
+  input[type=text] { width:100%; }
+  select:focus, input:focus { border-color:var(--accent); }
+  input[type=range] { width:180px; accent-color:var(--accent); }
+  .sw { position:relative; width:42px; height:24px; flex-shrink:0; }
+  .sw input { opacity:0; width:0; height:0; }
+  .sw i { position:absolute; inset:0; background:#5f6368; border-radius:12px; cursor:pointer; transition:.15s; }
+  .sw i::after { content:""; position:absolute; left:3px; top:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:.15s; }
+  .sw input:checked + i { background:var(--ok); }
+  .sw input:checked + i::after { left:21px; }
+  button { font:inherit; cursor:pointer; border:none; border-radius:8px; background:#3c4043; color:var(--text); padding:7px 14px; }
+  button:hover { background:#4a4d52; }
+  button.primary { background:var(--ok); color:#fff; }
+  .hk { min-width:170px; text-align:center; font-weight:600; }
+  .hk.rec { background:#8ab4f8; color:#202124; }
+  .msg { font-size:12.5px; margin-top:4px; }
+  .msg.bad { color:#ff8a8a; } .msg.good { color:#5fd3b0; }
+  .iconprev { width:48px; height:48px; border-radius:10px; background:#202124; display:grid; place-items:center; }
+  .iconprev img { width:40px; height:40px; }
+  section { display:none; }
+  section.on { display:block; }
+  .val { color:var(--dim); width:34px; text-align:right; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<nav>
+  <h1>Settings</h1>
+  <a data-s="general" class="on">General</a>
+  <a data-s="widgets">Meeting indicators</a>
+  <a data-s="captions">Captions & screen share</a>
+  <a data-s="look">Appearance</a>
+  <a data-s="claude">Claude</a>
+</nav>
+<main id="main"></main>
+<script>
+const S = {
+  general: { title: 'General', rows: [
+    { key: 'muteHotkey', type: 'hotkey', label: 'Mute / unmute hotkey', help: 'Works everywhere in Windows. Mutes every live meeting, or unmutes the meeting you are looking at.' },
+    { key: 'closeAction', type: 'select', label: 'When I close the window', options: [['ask', 'Ask if I am in a meeting'], ['tray', 'Keep running in the system tray'], ['quit', 'Quit MeetDesk']] },
+    { key: 'startWithWindows', type: 'toggle', label: 'Start MeetDesk when Windows starts' },
+    { type: 'install' },
+  ]},
+  widgets: { title: 'Meeting indicators', rows: [
+    { key: 'taskbarStatus', type: 'toggle', label: 'Show meeting status on the taskbar', help: 'While you are in a meeting the MeetDesk taskbar button turns red when your mic is ON, orange when you talk while muted, and shows a small mic badge. Hover the taskbar button for Mute / Open buttons; right-click it for “Mute / unmute my mic” and “Mute all meetings”.' },
+    { key: 'statusMode', type: 'select', label: 'Floating status bar', help: 'A small bar that stays above every window, including the taskbar. It shows whether your mic is on or muted; click the mic to mute, click the name to open the meeting. Drag it anywhere, even onto the taskbar or another screen.', options: [
+      ['away', 'Show when the meeting is not on screen'], ['always', 'Always show while I am in a meeting'], ['live', 'Only when my mic is ON and the meeting is not on screen'], ['never', 'Never']] },
+    { key: 'swmEnabled', type: 'toggle', label: '“You’re muted” alert when I talk', help: 'While you are muted, MeetDesk listens to your mic level only, on your PC, and the widget turns orange if you start talking. Windows will show the mic as in use during calls.' },
+    { key: 'swmSensitivity', type: 'range', min: 1, max: 10, step: 1, label: 'Talking detection sensitivity', help: 'Higher catches quieter speech, but may react to background noise.' },
+    { key: 'speakersEnabled', type: 'toggle', label: 'Show who is talking in the floating status bar', help: 'The status bar shows the profile picture and name of whoever is talking, like Discord. Google Meet only (it reads Meet’s speaking animation).' },
+    { key: 'speakerWidget', type: 'select', label: 'Separate “Speaking” widget', help: 'An extra floating list of everyone talking. Usually not needed, since the status bar already shows the speaker.', options: [['off', 'Off'], ['away', 'When the meeting is not on screen'], ['always', 'Always during a meeting']] },
+    { type: 'button', label: 'Widget positions', help: 'Put every floating widget back in its default spot.', text: 'Reset positions', action: () => md.send('md:reset-widgets') },
+  ]},
+  captions: { title: 'Captions & screen share', rows: [
+    { key: 'captionsHideInMeeting', type: 'toggle', label: 'Hide Meet’s own captions while the floating captions window is open', help: 'Keeps the meeting view clear. Turn on captions with the CC button in the top bar.' },
+    { key: 'captionsFontSize', type: 'range', min: 12, max: 40, step: 1, label: 'Caption text size' },
+    { key: 'captionsLines', type: 'range', min: 1, max: 6, step: 1, label: 'Caption blocks shown' },
+    { key: 'focusAuto', type: 'toggle', label: 'Pop out the shared screen automatically', help: 'When someone shares their screen it opens in its own window that you can move to any monitor, resize, maximise, make full screen (double-click or F11) or keep on top. Use the Pop out button (Ctrl+Shift+P) to do it by hand. Google Meet only. Keep MeetDesk open (it can be behind other windows) while the pop-out is showing.' },
+    { key: 'focusHideDelay', type: 'range', min: 1, max: 8, step: 0.5, label: 'Hide pop-out buttons after (seconds)' },
+  ]},
+  look: { title: 'Appearance', rows: [
+    { key: 'useSiteIcon', type: 'toggle', label: 'Use the Google Meet app icon', help: 'MeetDesk downloads the icon Google Meet’s website provides (the same one Chrome uses when you install Meet as an app) and uses it for the window, taskbar, tray and shortcuts.' },
+    { type: 'icon' },
+  ]},
+  claude: { title: 'Claude', rows: [
+    { key: 'claudeInviteUrl', type: 'text', label: 'Claude Meetings page', help: '“Invite Claude” opens this page in a MeetDesk tab and fills in the current meeting link for you (it is also copied, in case the field isn’t found). Sign in to Claude there once.', placeholder: 'https://claude.ai/meetings' },
+  ]},
+};
+
+let cfg = {};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+async function set(key, value, msgEl) {
+  const r = await md.invoke('md:set-setting', key, value);
+  if (r.ok) cfg[key] = value;
+  if (msgEl) { msgEl.className = 'msg ' + (r.ok ? 'good' : 'bad'); msgEl.textContent = r.ok ? 'Saved' : r.message; setTimeout(() => { if (r.ok) msgEl.textContent = ''; }, 1500); }
+  return r;
+}
+
+
+function show(name) {
+  document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.dataset.s === name));
+  const sec = S[name];
+  const main = document.getElementById('main');
+  main.innerHTML = `<h2>${sec.title}</h2>`;
+  for (const r of sec.rows) main.appendChild(row(r));
+}
+
+function row(r) {
+  const el = document.createElement('div');
+  el.className = 'row';
+  const lbl = `<div class="l"><b>${esc(r.label)}</b>${r.help ? `<span>${esc(r.help)}</span>` : ''}<div class="msg"></div></div>`;
+  const v = cfg[r.key];
+  if (r.type === 'toggle') {
+    el.innerHTML = lbl + `<label class="sw"><input type="checkbox" ${v ? 'checked' : ''}><i></i></label>`;
+    el.querySelector('input').onchange = (e) => set(r.key, e.target.checked, el.querySelector('.msg'));
+  } else if (r.type === 'select') {
+    el.innerHTML = lbl + `<select>${r.options.map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    el.querySelector('select').onchange = (e) => set(r.key, e.target.value, el.querySelector('.msg'));
+  } else if (r.type === 'range') {
+    el.innerHTML = lbl + `<input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}"><span class="val">${v}</span>`;
+    const inp = el.querySelector('input');
+    inp.oninput = () => { el.querySelector('.val').textContent = inp.value; };
+    inp.onchange = () => set(r.key, Number(inp.value));
+  } else if (r.type === 'text') {
+    el.className = 'row col';
+    el.innerHTML = lbl + `<div style="display:flex;gap:8px"><input type="text" value="${esc(v)}" placeholder="${esc(r.placeholder || '')}" spellcheck="false"><button class="primary">Save</button></div>`;
+    el.querySelector('button').onclick = () => set(r.key, el.querySelector('input').value.trim(), el.querySelector('.msg'));
+  } else if (r.type === 'button') {
+    el.innerHTML = lbl + `<button>${esc(r.text)}</button>`;
+    const b = el.querySelector('button');
+    b.onclick = () => r.action(b, el.querySelector('.msg'));
+  } else if (r.type === 'hotkey') {
+    el.innerHTML = lbl + `<button class="hk">${esc(v.replace('CommandOrControl', 'Ctrl'))}</button>`;
+    const b = el.querySelector('button');
+    b.onclick = () => {
+      b.classList.add('rec'); b.textContent = 'Press keys…';
+      const onKey = async (e) => {
+        e.preventDefault();
+        if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+        window.removeEventListener('keydown', onKey, true);
+        b.classList.remove('rec');
+        if (e.key === 'Escape') { b.textContent = cfg.muteHotkey.replace('CommandOrControl', 'Ctrl'); return; }
+        const mods = [];
+        if (e.ctrlKey) mods.push('CommandOrControl'); if (e.altKey) mods.push('Alt'); if (e.shiftKey) mods.push('Shift');
+        let key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+        if (/^F\d+$/.test(e.key)) key = e.key;
+        if (!mods.length && !/^F\d+$/.test(key)) { b.textContent = cfg.muteHotkey.replace('CommandOrControl', 'Ctrl'); const m = el.querySelector('.msg'); m.className = 'msg bad'; m.textContent = 'Use Ctrl, Alt or Shift with a key (or an F-key).'; return; }
+        const acc = [...mods, key].join('+');
+        const res = await set('muteHotkey', acc, el.querySelector('.msg'));
+        b.textContent = (res.ok ? acc : cfg.muteHotkey).replace('CommandOrControl', 'Ctrl');
+      };
+      window.addEventListener('keydown', onKey, true);
+    };
+  } else if (r.type === 'install') {
+    el.innerHTML = `<div class="l"><b>Install on this PC</b><span>${cfg.installed ? 'MeetDesk is installed in ' + esc(cfg.installDir) + '.' : 'Copies MeetDesk to ' + esc(cfg.installDir) + ' and adds it to the Start menu and Desktop.'}</span><div class="msg"></div></div>
+      <div style="display:flex;gap:8px">${cfg.installed ? '' : '<button class="primary" data-a="install">Install</button>'}<button data-a="sc">${cfg.installed ? 'Recreate shortcuts' : 'Just create shortcuts'}</button></div>`;
+    if (!cfg.canInstall) { el.querySelectorAll('button').forEach((b) => b.disabled = true); el.querySelector('.msg').textContent = 'Available in the Windows app.'; }
+    const ib = el.querySelector('[data-a="install"]'); if (ib) ib.onclick = () => md.invoke('md:install');
+    el.querySelector('[data-a="sc"]').onclick = async () => { const r2 = await md.invoke('md:create-shortcuts'); const m = el.querySelector('.msg'); m.className = 'msg ' + (r2.ok ? 'good' : 'bad'); m.textContent = r2.ok ? 'Shortcuts created on the Desktop and Start menu.' : 'Could not create shortcuts.'; };
+  } else if (r.type === 'icon') {
+    el.innerHTML = `<div class="iconprev"><img id="ip"></div><div class="l"><b>Or choose your own icon</b><span>Choose any PNG, JPG or ICO image for the window, taskbar and shortcuts. It takes priority over the Meet icon. If MeetDesk is pinned to the taskbar, unpin and pin it again to refresh the pinned icon.</span><div class="msg"></div></div>
+      <div style="display:flex;gap:8px"><button class="primary" data-a="choose">Choose image…</button><button data-a="reset">Default</button></div>`;
+    md.invoke('md:icon-preview').then((src) => { el.querySelector('#ip').src = src; });
+    el.querySelector('[data-a="choose"]').onclick = async () => { const r2 = await md.invoke('md:choose-icon'); if (r2.ok) el.querySelector('#ip').src = r2.preview; else if (r2.message) { const m = el.querySelector('.msg'); m.className = 'msg bad'; m.textContent = r2.message; } };
+    el.querySelector('[data-a="reset"]').onclick = async () => { await md.invoke('md:reset-icon'); el.querySelector('#ip').src = await md.invoke('md:icon-preview'); };
+  }
+  return el;
+}
+
+document.querySelectorAll('nav a').forEach((a) => a.onclick = () => show(a.dataset.s));
+md.on('md:settings-section', (sec) => S[sec] && show(sec));
+md.invoke('md:get-settings').then((s) => { cfg = s; const q = new URLSearchParams(location.search).get('s'); show(S[q] ? q : 'general'); });
+</script>
+</body>
+</html>

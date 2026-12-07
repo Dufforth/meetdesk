@@ -1,0 +1,18 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:one@test
+DTSTART:__S1__
+DTEND:__E1__
+SUMMARY:Daily stand-up
+DESCRIPTION:Join with Google Meet: https://meet.google.com/abc-defg-hij\nMore phone numbers
+END:VEVENT
+BEGIN:VEVENT
+UID:two@test
+DTSTART:__S2__
+DTEND:__E2__
+RRULE:FREQ=DAILY;COUNT=5
+SUMMARY:Client sync (Zoom)
+LOCATION:https://us02web.zoom.us/j/81234567890?pwd=abc
+END:VEVENT
+END:VCALENDAR

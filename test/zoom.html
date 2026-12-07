@@ -1,0 +1,4 @@
+<!DOCTYPE html><html><head><title>Zoom</title></head><body>
+<button id="z" aria-label="mute my microphone">Mute</button><button class="footer__leave-btn" aria-label="Leave">Leave</button>
+<script>const z=document.getElementById('z');z.onclick=()=>{const un=/unmute/.test(z.getAttribute('aria-label'));z.setAttribute('aria-label',un?'mute my microphone':'unmute my microphone');};
+navigator.mediaDevices.getUserMedia({audio:true}).then(s=>window.__s=s);</script></body></html>
