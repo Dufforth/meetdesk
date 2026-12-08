@@ -2,6 +2,14 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.5.1] - 2026-12-08
+
+### Changed
+- **Idle timer is smaller.** While more than a minute is left it shows only a small coloured circle with the minutes left (like the mic status). The big CloudApper card appears only in the last minute and after the limit. Both grow and shrink from the same right edge.
+
+### Fixed
+- Windows no longer asks "Get an app to open this 'about' link" when a meeting page (for example while popping out a shared screen) opens a blank window. Only web and mail links are handed to the default browser.
+
 ## [2.5.0] - 2026-12-08
 
 ### Added
@@ -59,6 +67,7 @@ First tracked version.
 - Home page with quick join and saved meetings.
 - Settings window, tray icon, and self-install to `%LOCALAPPDATA%\Programs\MeetDesk`.
 
+[2.5.1]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.1
 [2.5.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.0
 [2.4.2]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.2
 [2.4.1]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.1

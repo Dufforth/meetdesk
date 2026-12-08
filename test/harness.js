@@ -90,9 +90,13 @@ module.exports = (api) => {
     const active = async () => { raw = 0; await wait(3200); };   // real use: input on every 1 s check
     await active(); await idleLog('active (expect 0)');
     raw = 200; await idleLog('idle 200s (expect yellow, 100s left)');
+    const sz = () => { const b = W.idle.getBounds(); return `${b.width}x${b.height} right=${b.x + b.width}`; };
+    log('idle size (expect circle 50x50)', sz());
+    await shot(W.idle.webContents, 'idle-circle');
     raw = 0; await wait(1000); raw = 1; await wait(1000); raw = 2; await idleLog('after a lone blip (expect still ~202s)');
     await active(); await idleLog('after real input (expect reset)');
     raw = 260; await idleLog('idle 260s (expect red)');
+    log('idle size (expect card 220x136, same right edge)', sz());
     await shot(W.idle.webContents, 'idle-card');
     await active(); raw = 400; await idleLog('idle 400s (expect over, keeps counting)');
     await wait(2000); await idleLog('2 s later (expect 402)');

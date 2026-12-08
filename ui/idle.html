@@ -23,6 +23,14 @@
   .foot { position:absolute; left:0; right:0; bottom:9px; display:flex; align-items:center; justify-content:center; gap:6px; font-size:11.5px; color:#5f6b73; white-space:nowrap; }
   .foot i { width:8px; height:8px; border-radius:50%; background:var(--c); display:inline-block; }
   .foot b { color:var(--ink); font-weight:600; }
+  /* Small circle (like the mic pill) while more than a minute is left: colour + minutes left. */
+  .mini { position:absolute; left:3px; top:3px; width:44px; height:44px; border-radius:50%; box-sizing:border-box; border:2px solid #fff;
+    background:var(--c); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;
+    box-shadow:0 1px 4px rgba(4,32,43,.35); transition:background .4s; line-height:1; }
+  .mini.green { --c:#1e8e3e; } .mini.yellow { --c:#f29900; color:var(--ink); } .mini.red { --c:#d93025; }
+  .mini b { font:700 17px "Segoe UI Semibold","Segoe UI",sans-serif; }
+  .mini small { font-size:9px; opacity:.9; margin-top:1px; }
+  body.small .card { display:none; } body:not(.small) .mini { display:none; }
 </style>
 </head>
 <body>
@@ -47,18 +55,26 @@
     </svg>
     <div class="foot"><i></i><span id="foot">Idle</span></div>
   </div>
+  <div class="mini green" id="mini" data-drag data-click title="Idle timer · minutes left · click to hide until you are back · drag to move"><b id="mm">5</b><small>min</small></div>
 <script src="drag.js"></script>
 <script>
   const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
     return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
   const card = document.getElementById('card'), time = document.getElementById('time'), foot = document.getElementById('foot');
+  const mini = document.getElementById('mini'), mm = document.getElementById('mm');
+  let small = null;
   md.on('md:idle', (d) => {
     if (!d || !d.visible) return;
+    const s = d.remaining > 60;   // big card only in the last minute and after the limit
+    if (s !== small) { small = s; document.body.classList.toggle('small', s); md.send('md:widget-size', s ? 50 : 220, s ? 50 : 136); }
+    mini.className = 'mini ' + d.state;
+    mm.textContent = Math.ceil(d.remaining / 60);
     card.className = 'card ' + d.state;
     time.textContent = fmt(d.elapsed);   // how long you have been idle: keeps counting, never resets at the limit
     foot.innerHTML = d.remaining > 0 ? `Idle · <b>${fmt(d.remaining)}</b> left` : `Idle limit reached · <b>+${fmt(-d.remaining)}</b>`;
   });
   card.addEventListener('md-click', () => md.send('md:idle-dismiss'));
+  mini.addEventListener('md-click', () => md.send('md:idle-dismiss'));
 </script>
 </body>
 </html>

@@ -72,6 +72,7 @@ function saveSettings() {
 // ---------------------------------------------------------------- helpers
 const ALLOWED_HOST = /(^|\.)(google\.com|gstatic\.com|googleusercontent\.com|youtube\.com|zoom\.us|zoom\.com|microsoft\.com|microsoftonline\.com|live\.com|office\.com|office\.net|skype\.com|cloud\.microsoft|msauth\.net|msftauth\.net|claude\.ai|anthropic\.com)$/i;
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
+const openOutside = (u) => { if (/^https?:\/\//i.test(u || '') || /^mailto:/i.test(u || '')) shell.openExternal(u); };
 const isAllowed = (u) => /^https:/i.test(u || '') && ALLOWED_HOST.test(hostOf(u));
 
 function providerOf(url) {
@@ -472,7 +473,7 @@ function newTab(url, opts = {}) {
       if (isAllowed(u) && isSignInHost(u)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: currentIcon(), webPreferences: { partition: PARTITION } } };
       // Any other page opens as a tab too, never as a separate window that can't be brought back.
       if (isAllowed(u)) { newTab(u); return { action: 'deny' }; }
-      shell.openExternal(u);
+      openOutside(u);
       return { action: 'deny' };
     });
     wc.on('will-navigate', (e, u) => {
@@ -480,7 +481,7 @@ function newTab(url, opts = {}) {
       // A meeting link clicked in the calendar opens in a new tab and leaves the calendar where it is.
       if (providerOf(wc.getURL()) === 'calendar') { const m = unwrapLink(u); if (isMeetingLink(m)) { e.preventDefault(); newTab(normalizeInput(m)); return; } }
       if (isAllowed(u)) return;
-      e.preventDefault(); shell.openExternal(u);
+      e.preventDefault(); openOutside(u);
     });
     wc.on('page-title-updated', (_e, t) => { tab.title = cleanTitle(t, wc.getURL(), tab.provider); sendTabs(); });
     const onNav = (_e, u) => {
@@ -497,7 +498,7 @@ function newTab(url, opts = {}) {
       const toTab = (e, u) => { const m = unwrapLink(u); if (isMeetingLink(m)) { if (e && e.preventDefault) e.preventDefault(); newTab(normalizeInput(m)); setImmediate(() => { if (!child.isDestroyed()) child.close(); }); } };
       child.webContents.on('will-navigate', toTab);
       child.webContents.on('will-redirect', toTab);
-      child.webContents.setWindowOpenHandler(({ url: u }) => { u = unwrapLink(u); if (isMeetingLink(u)) newTab(normalizeInput(u)); else if (isAllowed(u)) newTab(u); else shell.openExternal(u); return { action: 'deny' }; });
+      child.webContents.setWindowOpenHandler(({ url: u }) => { u = unwrapLink(u); if (isMeetingLink(u)) newTab(normalizeInput(u)); else if (isAllowed(u)) newTab(u); else openOutside(u); return { action: 'deny' }; });
     });
     wc.loadURL(url);
   }
@@ -845,19 +846,22 @@ function onScreen(p, w = 40, h = 20) {
 // Where a widget should sit: its saved spot if still visible, else the default spot.
 function widgetPlace(name, w, h) {
   const saved = settings.widgetPos[name];
-  return onScreen(saved) ? { x: saved.x, y: saved.y } : defaultPos(name, w, h);
+  if (!onScreen(saved)) return defaultPos(name, w, h);
+  // The idle widget switches between a small circle and a card: keep its right edge where it was.
+  if (name === 'idle' && saved.w) return { x: saved.x + saved.w - w, y: saved.y };
+  return { x: saved.x, y: saved.y };
 }
 
 // Windows can shift a window when it is first shown on a monitor with a different scale
 // (mixed-DPI setups), so we put the widget on its saved spot again right after showing it.
 function showWidget(w) {
   if (!w || w.isDestroyed() || w.isVisible()) return;
-  const [ww, hh] = w.getSize();
-  const p = widgetPlace(w.widgetName, ww, hh);
   // Only move it when it is really somewhere else: on mixed-DPI setups even a "move to the same
-  // spot" can shift a window, so never re-apply a position it already has.
+  // spot" can shift a window, so never re-apply a position it already has. The spot is worked out
+  // from the current size each time (the idle widget can resize itself right after it is shown).
   const fix = () => {
     const b = w.getBounds();
+    const p = widgetPlace(w.widgetName, b.width, b.height);
     if (Math.abs(b.x - p.x) > 2 || Math.abs(b.y - p.y) > 2) w.setBounds({ x: p.x, y: p.y, width: b.width, height: b.height });
   };
   w.placing = true;
@@ -922,9 +926,10 @@ ipcMain.on('md:widget-size', (e, wd, h) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w || w.isDestroyed() || drags.has(w.id)) return;
   const b = w.getBounds();
-  const nw = wd ? Math.max(80, Math.min(600, Math.round(wd))) : b.width;
+  const nw = wd ? Math.max(w.widgetName === 'idle' ? 30 : 80, Math.min(600, Math.round(wd))) : b.width;
   const nh = h ? Math.max(30, Math.min(600, Math.round(h))) : b.height;
-  if (b.height !== nh || b.width !== nw) { w.setBounds({ x: b.x, y: b.y, width: nw, height: nh }); }
+  const x = w.widgetName === 'idle' ? b.x + b.width - nw : b.x;   // idle grows/shrinks from its right edge
+  if (b.height !== nh || b.width !== nw) { w.setBounds({ x, y: b.y, width: nw, height: nh }); }
 });
 
 function resetWidgetPositions() {
