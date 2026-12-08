@@ -23,6 +23,7 @@ To update, download and run the newer installer. Your settings and sign-ins are 
   - A global mute hotkey (Ctrl+Shift+M) works from any app.
 - **Who is talking.** The status bar shows the speaker's picture and name (Google Meet).
 - **Pop-out shared screen.** With the Pop out button or Ctrl+Shift+P, a shared screen opens in its own window, in full quality, that you can put on any monitor, resize, make full screen or keep on top (Google Meet).
+- **Idle timer.** Counts how long you have been away from the keyboard and mouse, in green, yellow and red as the limit gets close, and keeps counting after it. Shown in its own floating card or in the status bar.
 - **Floating captions** in a resizable window (Google Meet).
 - **Saved meetings**, tray icon, per-tab audio mute and settings (Ctrl+,).
 

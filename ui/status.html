@@ -28,6 +28,15 @@
              background:#5f6368 center/cover no-repeat; box-shadow:0 0 0 2px #23a55a, 0 0 6px 1px rgba(35,165,90,.7); animation:ring 1s infinite; }
   @keyframes ring { 50% { box-shadow:0 0 0 2.5px #23a55a, 0 0 9px 2px rgba(35,165,90,.85); } }
   .spk .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  /* Idle timer chip (Settings → Idle timer → Show it in the floating status bar) */
+  .idl { display:none; align-items:center; gap:5px; padding:0 8px; height:22px; border-radius:11px; background:#fff; color:#04202b; font-weight:700; font-variant-numeric:tabular-nums; flex-shrink:0; }
+  .idl.on { display:inline-flex; }
+  .idl i { width:8px; height:8px; border-radius:50%; background:#1e8e3e; }
+  .idl.yellow i { background:#f29900; } .idl.red i, .idl.over i { background:#d93025; }
+  .idl.over { background:#d93025; color:#fff; } .idl.over i { background:#fff; animation:blink 1s infinite; }
+  .idl small { font-weight:600; opacity:.7; font-size:10.5px; }
+  .pill.idleonly { background:rgba(32,33,36,.94); border:1px solid #4a4d52; padding:0 5px; }
+  .pill.idleonly .mic, .pill.idleonly .dot, .pill.idleonly .txt, .pill.idleonly .spk { display:none; }
 </style>
 </head>
 <body>
@@ -36,6 +45,7 @@
     <span class="dot"></span>
     <span class="txt" id="txt"></span>
     <span class="spk" id="spk" title="Talking now"><span class="av" id="spkAv"></span><span class="nm" id="spkNm"></span></span>
+    <span class="idl" id="idl" title="Idle timer"><i></i><span id="idlT"></span><small id="idlS"></small></span>
   </div>
 <script src="drag.js"></script>
 <script>
@@ -72,7 +82,7 @@
     if (scale && pill.style.zoom !== String(scale)) pill.style.zoom = String(scale);
     const c = calls[0];
     current = c ? c.id : null;
-    if (!c) return;
+    if (!c) { pill.className = 'pill idleonly'; resize(); return; }
     const more = calls.length > 1 ? ` +${calls.length - 1}` : '';
     const name = esc(c.title) + (c.audioMuted ? ' 🔇' : '') + more;
     if (c.talkingMuted) { pill.className = 'pill warn'; txt.innerHTML = `<b>You're muted!</b> · ${name}`; }
@@ -85,6 +95,20 @@
   });
   mic.onclick = (e) => { e.stopPropagation(); current && md.send('md:status-toggle-mic', current); };
   pill.addEventListener('md-click', () => md.send('md:status-show', current));
+  const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+  const idl = document.getElementById('idl'), idlT = document.getElementById('idlT'), idlS = document.getElementById('idlS');
+  md.on('md:idle', (d) => {
+    const was = idl.className;
+    if (!d || !d.visible) { idl.className = 'idl'; }
+    else {
+      idl.className = 'idl on ' + d.state;
+      idlT.textContent = fmt(d.elapsed);
+      idlS.textContent = d.remaining > 0 ? fmt(d.remaining) + ' left' : '+' + fmt(-d.remaining);
+      idl.title = 'Idle ' + fmt(d.elapsed) + (d.remaining > 0 ? ' · ' + fmt(d.remaining) + ' left' : ' · idle limit reached');
+    }
+    if (idl.className !== was || d.visible) resize();
+  });
 </script>
 </body>
 </html>

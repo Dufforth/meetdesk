@@ -82,7 +82,25 @@ module.exports = (api) => {
     api.activateTab(api.tabs[0].id); await wait(1000);
     await shot(api.tabs[0].view.webContents, 'home');
     await shot(api.win.webContents, 'bar');
-    api.openSettings('widgets'); await wait(1500);
+    // Idle timer: simulated Windows idle seconds
+    let raw = 0; api.setIdleRaw(() => raw);
+    const W = api.widgets;
+    const idleLog = async (what) => { api.idleTick(); await wait(300); const i = api.idleInfo();
+      log('idle', what, `elapsed=${i.elapsed} remaining=${i.remaining} state=${i.state}`, 'card', W.idle.isVisible(), 'status', W.status.isVisible()); };
+    const active = async () => { raw = 0; await wait(3200); };   // real use: input on every 1 s check
+    await active(); await idleLog('active (expect 0)');
+    raw = 200; await idleLog('idle 200s (expect yellow, 100s left)');
+    raw = 0; await wait(1000); raw = 1; await wait(1000); raw = 2; await idleLog('after a lone blip (expect still ~202s)');
+    await active(); await idleLog('after real input (expect reset)');
+    raw = 260; await idleLog('idle 260s (expect red)');
+    await shot(W.idle.webContents, 'idle-card');
+    await active(); raw = 400; await idleLog('idle 400s (expect over, keeps counting)');
+    await wait(2000); await idleLog('2 s later (expect 402)');
+    await shot(W.idle.webContents, 'idle-over');
+    api.settings.idleDisplay = 'status'; await idleLog('status mode');
+    log('status chip', await W.status.webContents.executeJavaScript(`document.getElementById('idl').className+' '+document.getElementById('idl').textContent`));
+    await shot(W.status.webContents, 'idle-status');
+    api.openSettings('idle'); await wait(1500);
     await shot(api.settingsWin.webContents, 'settings');
     app.exit(0);
   });

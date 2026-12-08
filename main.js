@@ -2,7 +2,7 @@
 // floating meeting widgets, captions, a focus view for shared screens and Home dashboards.
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, shell, Tray, Menu, nativeImage,
-  globalShortcut, screen, desktopCapturer, dialog, Notification, clipboard, net,
+  globalShortcut, screen, desktopCapturer, dialog, Notification, clipboard, net, powerMonitor,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -32,6 +32,11 @@ const DEFAULTS = {
   captionsLines: 3,
   popoutFullQuality: true,       // make Meet send the presentation at full resolution while popped out
   statusSize: 'compact',         // floating status bar size: small | compact | normal | large
+  idleEnabled: true,             // idle timer: counts how long the PC has had no keyboard or mouse input
+  idleMinutes: 5,                // the countdown length; after it the timer keeps counting idle time
+  idleDisplay: 'widget',         // widget (own floating card) | status (inside the floating status bar)
+  idleShow: 'idle',              // always | idle (after 10 s without input) | last (last minute and after)
+  idleIgnoreBlips: true,         // a lone input event (another app, a sensor) doesn't restart the timer
   focusHideDelay: 2.5,
   claudeInviteUrl: CLAUDE_MEETINGS_URL,
   appIconPath: '',               // icon the user picked (wins over the site icon)
@@ -819,6 +824,7 @@ function defaultPos(name, w, h) {
   const wa = screen.getPrimaryDisplay().workArea;
   if (name === 'status') return { x: Math.round(wa.x + wa.width / 2 - w / 2), y: wa.y + 12 };
   if (name === 'speakers') return { x: wa.x + wa.width - w - 16, y: wa.y + 90 };
+  if (name === 'idle') return { x: wa.x + wa.width - w - 16, y: wa.y + 16 };
   return { x: Math.round(wa.x + wa.width / 2 - w / 2), y: wa.y + wa.height - h - 40 };
 }
 
@@ -945,6 +951,50 @@ setInterval(() => {
   }
 }, 1000);
 
+// ---------------------------------------------------------------- idle timer
+// Counts how long the PC has had no keyboard or mouse input (Windows' last-input time). It counts
+// down from idleMinutes (green > 3 min left, yellow > 1 min, red in the last minute) and then keeps
+// counting idle time instead of starting over. Windows' last-input time can be reset by a single
+// event that isn't the user (another app, a pen or sensor driver), which made the old standalone
+// timer start again at 5:00; with idleIgnoreBlips idle only ends when input is seen on 3 checks spanning at least 2 s (within 6 s).
+let idleRaw = () => powerMonitor.getSystemIdleTime();
+const idle = { start: 0, hits: [], dismissed: false, visible: false };
+function idleInfo(now = Date.now()) {
+  const total = Math.max(1, Number(settings.idleMinutes) || 5) * 60;
+  const elapsed = idle.start ? Math.max(0, Math.floor((now - idle.start) / 1000)) : 0;
+  const remaining = total - elapsed;
+  const state = remaining > 180 ? 'green' : remaining > 60 ? 'yellow' : remaining > 0 ? 'red' : 'over';
+  return { elapsed, remaining, total, state };
+}
+function idleTick() {
+  const now = Date.now();
+  let raw = 0; try { raw = idleRaw(); } catch {}
+  idle.hits = idle.hits.filter((t) => now - t < 6000);
+  if (raw <= 1) {
+    if (idle.start) {
+      idle.hits.push(now);
+      if (!settings.idleIgnoreBlips || (idle.hits.length >= 3 && now - idle.hits[0] >= 1800)) { idle.start = 0; idle.hits = []; idle.dismissed = false; }
+    }
+  } else if (!idle.start) {
+    idle.start = now - raw * 1000;
+  }
+  const info = idleInfo(now);
+  const when = settings.idleShow === 'always' || (settings.idleShow === 'last' ? info.remaining <= 60 : info.elapsed >= 10);
+  const visible = !!settings.idleEnabled && when && !idle.dismissed;
+  const changed = visible !== idle.visible;
+  idle.visible = visible;
+  const payload = { ...info, visible };
+  const card = widgets.idle;
+  if (card && !card.isDestroyed()) {
+    if (visible && settings.idleDisplay !== 'status') { card.webContents.send('md:idle', payload); showWidget(card); }
+    else if (card.isVisible()) card.hide();
+  }
+  const st = widgets.status;
+  if (st && !st.isDestroyed()) st.webContents.send('md:idle', settings.idleDisplay === 'status' ? payload : { visible: false });
+  if (changed) updateWidgets();
+}
+ipcMain.on('md:idle-dismiss', () => { idle.dismissed = true; idleTick(); });
+
 // ---------------------------------------------------------------- taskbar status (Windows)
 // Red taskbar button while your mic is on, amber when you talk while muted, plus a small
 // badge and Mute / Open buttons on the taskbar thumbnail.
@@ -1005,6 +1055,7 @@ function updateWidgets() {
       default: show = false;
     }
     if (settings.swmEnabled && talkingMuted.length) show = true;
+    if (idle.visible && settings.idleDisplay === 'status') show = true;   // the idle timer lives in the status bar
     const ordered = [...talkingMuted, ...live, ...calls].filter((t, i, a) => a.indexOf(t) === i);
     status.webContents.send('md:status', {
       calls: ordered.map((t) => ({ id: t.id, title: tabTitle(t), muted: t.state.muted, talkingMuted: t.state.talkingMuted, audioMuted: t.audioMuted, provider: t.provider,
@@ -1100,6 +1151,7 @@ ipcMain.handle('md:set-setting', (_e, key, value) => {
   settings[key] = value;
   saveSettings();
   if (['swmEnabled', 'swmSensitivity', 'speakersEnabled', 'captionsHideInMeeting', 'popoutFullQuality', 'focusHideDelay'].includes(key)) broadcastConfig();
+  if (key.startsWith('idle')) { idle.dismissed = false; setImmediate(idleTick); }
   if (key === 'useSiteIcon') { if (value) fetchSiteIcon(true); else applyIcon(); }
   if (key === 'captionsFontSize' || key === 'captionsLines') { const t = tabById(captionsTabId); widgets.captions?.webContents.send('md:captions', { title: t ? tabTitle(t) : '', blocks: t ? t.captions : [], fontSize: settings.captionsFontSize, lines: settings.captionsLines }); }
   updateWidgets(); buildTrayMenu();
@@ -1215,10 +1267,12 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
     loadSettings();
     setupSession();
-    if (process.env.MEETDESK_TEST) require('./test/harness')({ get tabs() { return tabs; }, widgets, newTab, setMute, toggleMuteHotkey, toggleCaptions, toggleTabAudio, activateTab, updateWidgets, homeData, fetchSiteIcon, toggleCaptions, openSettings, normalizeInput, get settingsWin() { return settingsWin; }, get win() { return win; }, settings, PARTITION });
+    if (process.env.MEETDESK_TEST) require('./test/harness')({ get tabs() { return tabs; }, widgets, newTab, setMute, toggleMuteHotkey, toggleCaptions, toggleTabAudio, activateTab, updateWidgets, homeData, fetchSiteIcon, toggleCaptions, openSettings, normalizeInput, idleTick, idleInfo, setIdleRaw: (fn) => { idleRaw = fn; }, get settingsWin() { return settingsWin; }, get win() { return win; }, settings, PARTITION });
     createWindow();
     createWidget('status', 'status.html', { width: 300, height: 40 });
     createWidget('speakers', 'speakers.html', { width: 260, height: 60 });
+    createWidget('idle', 'idle.html', { width: 220, height: 136 });
+    setInterval(idleTick, 1000);
     createWidget('captions', 'captions.html', { width: 720, height: 170, resizable: true, transparent: false, focusable: true, minW: 320, minH: 90 });
     tray = new Tray(trayIdleImage());
     tray.on('click', showWindow);

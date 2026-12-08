@@ -52,6 +52,7 @@
   <a data-s="general" class="on">General</a>
   <a data-s="widgets">Meeting indicators</a>
   <a data-s="captions">Captions & screen share</a>
+  <a data-s="idle">Idle timer</a>
   <a data-s="look">Appearance</a>
   <a data-s="claude">Claude</a>
 </nav>
@@ -81,6 +82,13 @@ const S = {
     { key: 'captionsLines', type: 'range', min: 1, max: 6, step: 1, label: 'Caption blocks shown' },
     { key: 'popoutFullQuality', type: 'toggle', label: 'Pop out the shared screen in full quality', help: 'Use the Pop out button (Ctrl+Shift+P) to open a shared screen in its own window that you can move to any monitor, resize, maximise, make full screen (double-click or F11) or keep on top. Meet sends a shared screen at about the size it is drawn, so with this on MeetDesk draws it large in the meeting tab while it is popped out, and Meet sends it in full resolution (shown in the pop-out bar). Google Meet only. Keep MeetDesk open while the pop-out is showing.' },
     { key: 'focusHideDelay', type: 'range', min: 1, max: 8, step: 0.5, label: 'Hide pop-out buttons after (seconds)' },
+  ]},
+  idle: { title: 'Idle timer', rows: [
+    { key: 'idleEnabled', type: 'toggle', label: 'Idle timer', help: 'Counts how long your PC has had no keyboard or mouse input (in any app), so you notice before a time tracker marks you idle. It counts down, then keeps counting your idle time instead of starting over. Colours: green while more than 3 minutes are left, yellow for 3 to 1 minutes, red in the last minute and after.' },
+    { key: 'idleMinutes', type: 'range', min: 1, max: 30, step: 1, label: 'Idle limit (minutes)' },
+    { key: 'idleDisplay', type: 'select', label: 'Show the timer', options: [['widget', 'In its own floating card (CloudApper style)'], ['status', 'In the floating status bar']], help: 'The card can be dragged anywhere and remembers its spot; click it to hide it until you are back. In the status bar the timer shows next to the mic status, or on its own when you are not in a meeting.' },
+    { key: 'idleShow', type: 'select', label: 'When to show it', options: [['idle', 'When I have been idle for 10 seconds'], ['last', 'Only in the last minute and after'], ['always', 'Always']] },
+    { key: 'idleIgnoreBlips', type: 'toggle', label: 'Ignore single input blips', help: 'Some apps and drivers send a lone input event now and then, which made the timer start again at the full time. With this on, the timer only resets when you really use the keyboard or mouse (input seen for about 3 seconds).' },
   ]},
   look: { title: 'Appearance', rows: [
     { key: 'useSiteIcon', type: 'toggle', label: 'Use the Google Meet app icon', help: 'MeetDesk downloads the icon Google Meet’s website provides (the same one Chrome uses when you install Meet as an app) and uses it for the window, taskbar, tray and shortcuts.' },

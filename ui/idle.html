@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<style>
+  /* CloudApper look: white card, the CloudApper cloud loader (cloud outline with a travelling gap and
+     four flipping squares in CloudApper blue), dark ink text. The cloud outline takes the timer colour. */
+  :root { --ca-blue:#04a6f4; --ink:#04202b; --c:#1e8e3e; }
+  html,body { margin:0; background:transparent; overflow:hidden; user-select:none; font-family:"Segoe UI", system-ui, sans-serif; }
+  .card { position:absolute; inset:0; background:#fff; border:1.5px solid #e1e6eb; border-radius:14px; box-sizing:border-box; cursor:pointer; overflow:hidden; }
+  .card.green { --c:#1e8e3e; } .card.yellow { --c:#f29900; } .card.red, .card.over { --c:#d93025; }
+  .card.over { animation:alert 1.2s ease-in-out infinite; }
+  @keyframes alert { 50% { border-color:#d93025; box-shadow:inset 0 0 0 2px rgba(217,48,37,.25); } }
+  svg { position:absolute; left:0; top:0; width:220px; height:122px; }
+  .lobe { fill:var(--c); transition:fill .4s; }
+  .gap { transform-origin:110px 80px; animation:spin 1.4s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .sq { fill:none; stroke:var(--ca-blue); stroke-width:2.2; transform-box:fill-box; transform-origin:center; animation:flip 1.9s ease-in-out infinite; }
+  .sq:nth-child(2) { animation-delay:.24s; } .sq:nth-child(3) { animation-delay:.48s; } .sq:nth-child(4) { animation-delay:.72s; }
+  @keyframes flip { 0%, 25% { transform:rotate(0deg); } 12.5% { transform:rotate(90deg); } 25.01%, 100% { transform:rotate(0deg); } }
+  .time { font:700 19px "Segoe UI Semibold","Segoe UI",sans-serif; fill:var(--ink); }
+  .foot { position:absolute; left:0; right:0; bottom:9px; display:flex; align-items:center; justify-content:center; gap:6px; font-size:11.5px; color:#5f6b73; white-space:nowrap; }
+  .foot i { width:8px; height:8px; border-radius:50%; background:var(--c); display:inline-block; }
+  .foot b { color:var(--ink); font-weight:600; }
+</style>
+</head>
+<body>
+  <div class="card green" id="card" data-drag data-click title="Idle timer · click to hide until you are back · drag to move">
+    <svg viewBox="0 0 220 122">
+      <g transform="translate(0,-6)">
+        <g>
+          <circle class="lobe" cx="62" cy="92" r="26"/><circle class="lobe" cx="108" cy="62" r="36"/><circle class="lobe" cx="156" cy="86" r="32"/>
+          <rect class="lobe" x="62" y="80" width="94" height="38"/>
+        </g>
+        <path class="gap" d="M110 80 L240 80 A130 130 0 0 1 226.8 137 Z" fill="#fff"/>
+        <g fill="#fff">
+          <circle cx="62" cy="92" r="22"/><circle cx="108" cy="62" r="32"/><circle cx="156" cy="86" r="28"/>
+          <rect x="62" y="80" width="94" height="34"/>
+        </g>
+        <g>
+          <rect class="sq" x="97.5" y="45.5" width="9" height="9"/><rect class="sq" x="110.5" y="45.5" width="9" height="9"/>
+          <rect class="sq" x="97.5" y="58.5" width="9" height="9"/><rect class="sq" x="110.5" y="58.5" width="9" height="9"/>
+        </g>
+        <text class="time" id="time" x="110" y="98" text-anchor="middle">0:00</text>
+      </g>
+    </svg>
+    <div class="foot"><i></i><span id="foot">Idle</span></div>
+  </div>
+<script src="drag.js"></script>
+<script>
+  const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+  const card = document.getElementById('card'), time = document.getElementById('time'), foot = document.getElementById('foot');
+  md.on('md:idle', (d) => {
+    if (!d || !d.visible) return;
+    card.className = 'card ' + d.state;
+    time.textContent = fmt(d.elapsed);   // how long you have been idle: keeps counting, never resets at the limit
+    foot.innerHTML = d.remaining > 0 ? `Idle · <b>${fmt(d.remaining)}</b> left` : `Idle limit reached · <b>+${fmt(-d.remaining)}</b>`;
+  });
+  card.addEventListener('md-click', () => md.send('md:idle-dismiss'));
+</script>
+</body>
+</html>
