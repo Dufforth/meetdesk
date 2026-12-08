@@ -88,6 +88,23 @@ module.exports = (api) => {
     api.activateTab(api.tabs[0].id); await wait(1000);
     await shot(api.tabs[0].view.webContents, 'home');
     await shot(api.win.webContents, 'bar');
+    // Share picker: opens at once, previews load after
+    {
+      const { BrowserWindow } = require('electron');
+      const t0 = Date.now();
+      const got = meet.view.webContents.executeJavaScript(`navigator.mediaDevices.getDisplayMedia({video:true}).then(s=>s.getVideoTracks()[0].label).catch(e=>'ERR '+e.message)`, true);
+      let pw = null; for (let i = 0; i < 100 && !pw; i++) { await wait(50); pw = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Share your screen' || /picker\.html/.test(w.webContents.getURL())); }
+      const cards = (sel) => pw.webContents.executeJavaScript(`document.querySelectorAll('${sel}').length`);
+      let n = 0; for (let i = 0; i < 100 && !n; i++) { await wait(50); n = await cards('.src'); }
+      const tList = Date.now() - t0;
+      let th = 0; for (let i = 0; i < 100 && !th; i++) { await wait(50); th = await cards('.src img.t'); }
+      log('picker', `list in ${tList}ms (${n} screens)`, `screen previews in ${Date.now() - t0}ms (${th})`);
+      await pw.webContents.executeJavaScript(`document.querySelector('[data-k=window]').click()`);
+      const t1 = Date.now(); let wn = 0; for (let i = 0; i < 200 && !wn; i++) { await wait(50); wn = await cards('.src img.t'); }
+      log('picker windows', `${await cards('.src')} windows, ${wn} previews in ${Date.now() - t1}ms`);
+      await pw.webContents.executeJavaScript(`document.querySelector('[data-k=screen]').click(); document.querySelector('.src').click(); document.getElementById('share').click()`);
+      log('picker shared', await got);
+    }
     // Idle timer: simulated Windows idle seconds
     let raw = 0; api.setIdleRaw(() => raw);
     const W = api.widgets;

@@ -15,6 +15,10 @@
   .src:hover { border-color:#5f6368; }
   .src.sel { border-color:#8ab4f8; }
   .src img.t { width:100%; aspect-ratio:16/9; object-fit:contain; background:#000; border-radius:4px; display:block; }
+  .src .ph { width:100%; aspect-ratio:16/9; background:#000; border-radius:4px; display:grid; place-items:center; color:#5f6368; }
+  .src .ph img { width:32px; height:32px; opacity:.85; }
+  .src .ph i { width:18px; height:18px; border:2px solid #3c4043; border-top-color:#8ab4f8; border-radius:50%; animation:spin .9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
   .src .n { display:flex; gap:6px; align-items:center; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .src .n img { width:16px; height:16px; }
   footer { display:flex; align-items:center; gap:8px; padding:12px 18px; border-top:1px solid #303134; }
@@ -33,18 +37,30 @@
     <button id="cancel">Cancel</button><button id="share" disabled>Share</button>
   </footer>
 <script>
-  let sources = [], kind = 'screen', sel = null;
+  // The list arrives at once without previews; previews arrive later (screens first, windows when that tab opens).
+  let sources = [], kind = 'screen', sel = null, loaded = { screen: false, window: false };
+  const thumbs = {};
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
   function render() {
     const list = sources.filter((s) => (kind === 'screen') === s.isScreen);
-    document.getElementById('grid').innerHTML = list.map((s) =>
-      `<div class="src ${sel === s.id ? 'sel' : ''}" data-id="${esc(s.id)}"><img class="t" src="${s.thumb}"><div class="n">${s.icon ? `<img src="${s.icon}">` : ''}${esc(s.name)}</div></div>`).join('');
+    document.getElementById('grid').innerHTML = list.map((s) => {
+      const t = thumbs[s.id];
+      const pic = t ? `<img class="t" src="${t}">` : `<div class="ph">${loaded[s.isScreen ? 'screen' : 'window'] ? (s.icon ? `<img src="${s.icon}">` : '') : '<i></i>'}</div>`;
+      return `<div class="src ${sel === s.id ? 'sel' : ''}" data-id="${esc(s.id)}">${pic}<div class="n">${s.icon ? `<img src="${s.icon}">` : ''}${esc(s.name)}</div></div>`;
+    }).join('');
     document.getElementById('share').disabled = !sel;
   }
   pk.onSources((s) => { sources = s; render(); });
+  pk.onThumbs((list) => {
+    for (const x of list) if (x.thumb) thumbs[x.id] = x.thumb;
+    if (list.length) loaded[list[0].id.startsWith('screen:') ? 'screen' : 'window'] = true;
+    else loaded[kind] = true;
+    render();
+  });
   document.querySelector('.tabs').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     kind = b.dataset.k; sel = null;
+    if (kind === 'window') pk.wantWindows();
     document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
     render();
   };

@@ -24,7 +24,7 @@ A Windows desktop app (Electron 45) for Google Meet, with Zoom and Teams web cli
 - `main.js`: everything in the main process (tabs, IPC, widgets, taskbar, tray, install, settings).
 - `preload-call.js`: runs in every meeting page and its subframes (`nodeIntegrationInSubFrames`, because Zoom's web client is in an iframe). It contains the provider adapters, the mic-track hook in the main world, the talking-while-muted meter, and the Meet-only features (speakers, captions, focus) plus the claude.ai autofill.
 - `preload-ui.js`: bridge for the app's own pages. Only `md:*` channels are allowed.
-- `preload-picker.js` + `ui/picker.html`: screen-share picker (`setDisplayMediaRequestHandler`, with loopback audio on Windows).
+- `preload-picker.js` + `ui/picker.html`: screen-share picker (`setDisplayMediaRequestHandler`, with loopback audio on Windows). Since v2.5.3 the source list is fetched without thumbnails (0×0) and the picker opens at once; screen previews follow (`picker-thumbs`), window previews only when the Window tab asks (`picker-want-windows`). Thumbnails of every window used to take ~3.4 s of heavy capture work before the picker appeared.
 - `ui/drag.js`: manual widget dragging. Movement over 4px starts a drag; otherwise it fires an `md-click` on `[data-click]`.
 - `test/harness.js` + `test/*.html`: mock Meet, Zoom and Teams pages served through `protocol.handle('https')`.
 

@@ -170,7 +170,9 @@ function setupSession() {
 
   ses.setDisplayMediaRequestHandler(async (_request, callback) => {
     try {
-      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true });
+      // No thumbnails here: capturing a preview of every window took seconds and loaded the PC.
+      // The picker opens at once with names and icons; previews load afterwards (pickSource).
+      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: true });
       const chosen = await pickSource(sources);
       if (!chosen) return callback({});
       const src = sources.find((s) => s.id === chosen.id);
@@ -189,13 +191,24 @@ function pickSource(sources) {
     let done = false;
     const finish = (v) => { if (done) return; done = true; resolve(v); if (!picker.isDestroyed()) picker.close(); };
     ipcMain.once('picker-choose', (_e, v) => finish(v));
-    picker.on('closed', () => { ipcMain.removeAllListeners('picker-choose'); finish(null); });
+    // Previews: screens right away; window previews only when the Window tab is opened.
+    const thumbs = async (type) => {
+      try {
+        const list = await desktopCapturer.getSources({ types: [type], thumbnailSize: { width: 320, height: 180 } });
+        if (!done && !picker.isDestroyed()) picker.webContents.send('picker-thumbs', list.map((s) => ({ id: s.id, thumb: s.thumbnail.isEmpty() ? null : s.thumbnail.toDataURL() })));
+      } catch {}
+    };
+    let windowsAsked = false;
+    const wantWindows = (e) => { if (e.sender === picker.webContents && !windowsAsked) { windowsAsked = true; thumbs('window'); } };
+    ipcMain.on('picker-want-windows', wantWindows);
+    picker.on('closed', () => { ipcMain.removeAllListeners('picker-choose'); ipcMain.removeListener('picker-want-windows', wantWindows); finish(null); });
     picker.loadFile(uiFile('picker.html'));
     picker.webContents.once('did-finish-load', () => {
       picker.webContents.send('picker-sources', sources.map((s) => ({
         id: s.id, name: s.name, isScreen: s.id.startsWith('screen:'),
-        thumb: s.thumbnail.toDataURL(), icon: s.appIcon ? s.appIcon.toDataURL() : null,
+        thumb: null, icon: s.appIcon ? s.appIcon.toDataURL() : null,
       })));
+      thumbs('screen');
     });
   });
 }

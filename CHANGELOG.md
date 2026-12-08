@@ -2,6 +2,11 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.5.3] - 2026-12-08
+
+### Fixed
+- **Sharing your screen no longer slows the PC down.** The "Choose what to share" window used to capture a live preview of every open window before it appeared (about 3.5 seconds of heavy CPU and GPU work with a dozen windows open). It now opens at once with names and app icons, shows the screen previews within about a second, and loads window previews only when you open the Window tab.
+
 ## [2.5.2] - 2026-12-08
 
 ### Changed
@@ -77,6 +82,7 @@ First tracked version.
 - Home page with quick join and saved meetings.
 - Settings window, tray icon, and self-install to `%LOCALAPPDATA%\Programs\MeetDesk`.
 
+[2.5.3]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.3
 [2.5.2]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.2
 [2.5.1]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.1
 [2.5.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.0
