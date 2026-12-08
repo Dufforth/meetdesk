@@ -12,7 +12,7 @@
   .card.green { --c:#1e8e3e; } .card.yellow { --c:#f29900; } .card.red, .card.over { --c:#d93025; }
   .card.over { animation:alert 1.2s ease-in-out infinite; }
   @keyframes alert { 50% { border-color:#d93025; box-shadow:inset 0 0 0 2px rgba(217,48,37,.25); } }
-  svg { position:absolute; left:0; top:0; width:220px; height:122px; }
+  .card svg { position:absolute; left:0; top:0; width:220px; height:122px; }
   .lobe { fill:var(--c); transition:fill .4s; }
   .gap { transform-origin:110px 80px; animation:spin 1.4s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
@@ -23,18 +23,22 @@
   .foot { position:absolute; left:0; right:0; bottom:9px; display:flex; align-items:center; justify-content:center; gap:6px; font-size:11.5px; color:#5f6b73; white-space:nowrap; }
   .foot i { width:8px; height:8px; border-radius:50%; background:var(--c); display:inline-block; }
   .foot b { color:var(--ink); font-weight:600; }
-  /* Small circle (like the mic pill) while more than a minute is left: colour + minutes left. */
-  .mini { position:absolute; left:3px; top:3px; width:44px; height:44px; border-radius:50%; box-sizing:border-box; border:2px solid #fff;
-    background:var(--c); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;
-    box-shadow:0 1px 4px rgba(4,32,43,.35); transition:background .4s; line-height:1; }
-  .mini.green { --c:#1e8e3e; } .mini.yellow { --c:#f29900; color:var(--ink); } .mini.red { --c:#d93025; }
-  .mini b { font:700 17px "Segoe UI Semibold","Segoe UI",sans-serif; }
-  .mini small { font-size:9px; opacity:.9; margin-top:1px; }
+  /* Compact pill in the same style and size as the floating status bar: a countdown ring in the
+     timer colour around the CloudApper squares, and the minutes left. */
+  .mini { position:absolute; left:0; top:0; margin:4px; height:32px; width:max-content; display:inline-flex; align-items:center; gap:6px; padding:0 11px 0 4px;
+    border-radius:16px; background:rgba(32,33,36,.94); border:1px solid #4a4d52; box-sizing:border-box; color:#fff; cursor:pointer;
+    box-shadow:0 2px 8px rgba(0,0,0,.4); font:12px "Segoe UI", system-ui, sans-serif; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .mini.green { --c:#34a853; } .mini.yellow { --c:#f9ab00; } .mini.red, .mini.over { --c:#ea4335; }
+  .mini svg { width:24px; height:24px; flex-shrink:0; }
+  .mini .trk { fill:none; stroke:#4a4d52; stroke-width:2.6; }
+  .mini .arc { fill:none; stroke:var(--c); stroke-width:2.6; stroke-linecap:round; transform:rotate(-90deg); transform-origin:12px 12px; transition:stroke-dashoffset .6s, stroke .4s; }
+  .mini .ms { fill:#04a6f4; }
+  .mini b { font-weight:700; } .mini small { color:#bdc1c6; font-size:11px; }
   body.small .card { display:none; } body:not(.small) .mini { display:none; }
 </style>
 </head>
 <body>
-  <div class="card green" id="card" data-drag data-click title="Idle timer · click to hide until you are back · drag to move">
+  <div class="card green" id="card" data-drag data-click title="Idle timer · click for the small view · drag to move">
     <svg viewBox="0 0 220 122">
       <g transform="translate(0,-6)">
         <g>
@@ -55,26 +59,49 @@
     </svg>
     <div class="foot"><i></i><span id="foot">Idle</span></div>
   </div>
-  <div class="mini green" id="mini" data-drag data-click title="Idle timer · minutes left · click to hide until you are back · drag to move"><b id="mm">5</b><small>min</small></div>
+  <div class="mini green" id="mini" data-drag data-click title="Idle timer · click for the full timer · drag to move">
+    <svg viewBox="0 0 24 24"><circle class="trk" cx="12" cy="12" r="10"/><circle class="arc" id="arc" cx="12" cy="12" r="10" stroke-dasharray="62.83" stroke-dashoffset="0"/>
+      <rect class="ms" x="8" y="8" width="3.4" height="3.4"/><rect class="ms" x="12.6" y="8" width="3.4" height="3.4"/><rect class="ms" x="8" y="12.6" width="3.4" height="3.4"/><rect class="ms" x="12.6" y="12.6" width="3.4" height="3.4"/></svg>
+    <span><b id="mm">5</b> <small id="mu">min left</small></span>
+  </div>
 <script src="drag.js"></script>
 <script>
   const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
     return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
   const card = document.getElementById('card'), time = document.getElementById('time'), foot = document.getElementById('foot');
-  const mini = document.getElementById('mini'), mm = document.getElementById('mm');
-  let small = null;
+  const mini = document.getElementById('mini'), mm = document.getElementById('mm'), mu = document.getElementById('mu'), arc = document.getElementById('arc');
+  // Auto view: the pill while more than a minute is left, the card in the last minute and after.
+  // A click switches views; the choice holds until the auto view changes (so the last-minute card still pops up).
+  let small = null, auto = null, manual = null, scale = 0.88, last = null;
+  const sizeTo = () => requestAnimationFrame(() => {
+    if (small) { const r = mini.getBoundingClientRect(); md.send('md:widget-size', Math.ceil(r.right + 4), Math.ceil(r.bottom + 4)); }
+    else md.send('md:widget-size', 220, 136);
+  });
+  const apply = () => {
+    const s = manual === null ? auto : manual;
+    if (s !== small) { small = s; document.body.classList.toggle('small', s); sizeTo(); }
+  };
   md.on('md:idle', (d) => {
     if (!d || !d.visible) return;
-    const s = d.remaining > 60;   // big card only in the last minute and after the limit
-    if (s !== small) { small = s; document.body.classList.toggle('small', s); md.send('md:widget-size', s ? 50 : 220, s ? 50 : 136); }
+    last = d;
+    const a = d.inBar ? false : d.remaining > 60;   // in status-bar mode this window is only the last-minute card
+    if (a !== auto) { auto = a; manual = null; }
+    if (d.scale && d.scale !== scale) { scale = d.scale; mini.style.zoom = String(scale); if (small) sizeTo(); }
+    apply();
     mini.className = 'mini ' + d.state;
-    mm.textContent = Math.ceil(d.remaining / 60);
+    const left = Math.max(0, d.remaining);
+    mm.textContent = d.remaining > 0 ? (left > 60 ? Math.ceil(left / 60) : fmt(left)) : '+' + fmt(-d.remaining);
+    mu.textContent = d.remaining > 0 ? (left > 60 ? 'min left' : 'left') : 'idle';
+    arc.style.strokeDashoffset = String(62.83 * (1 - Math.max(0, Math.min(1, left / d.total))));
+    if (small) sizeTo();
     card.className = 'card ' + d.state;
     time.textContent = fmt(d.elapsed);   // how long you have been idle: keeps counting, never resets at the limit
     foot.innerHTML = d.remaining > 0 ? `Idle · <b>${fmt(d.remaining)}</b> left` : `Idle limit reached · <b>+${fmt(-d.remaining)}</b>`;
   });
-  card.addEventListener('md-click', () => md.send('md:idle-dismiss'));
-  mini.addEventListener('md-click', () => md.send('md:idle-dismiss'));
+  // Clicking never closes the timer: it switches between the pill and the full countdown card.
+  const toggle = () => { if (last && last.inBar) return; manual = !small; apply(); };
+  card.addEventListener('md-click', toggle);
+  mini.addEventListener('md-click', toggle);
 </script>
 </body>
 </html>

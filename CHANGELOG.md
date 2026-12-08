@@ -2,6 +2,16 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.5.2] - 2026-12-08
+
+### Changed
+- **Idle timer pill.** The small idle view is now a pill in the same style and size as the floating status bar (fits on the taskbar): a countdown ring in the timer colour around the CloudApper squares, and the minutes left.
+- Clicking the idle timer no longer hides it: it switches between the pill and the full countdown card, so it stays on screen. The card still pops up by itself in the last minute.
+- With the timer shown in the floating status bar, the countdown card now also pops up in the last minute and after the limit.
+
+### Fixed
+- Teams: mic state is read more robustly (`data-state` values such as muted/unmuted, and the Unmute/Mute button labels), so a muted Teams call no longer shows as live. Each change is logged to `mic-debug.json` in the app data folder to tune it on real calls.
+
 ## [2.5.1] - 2026-12-08
 
 ### Changed
@@ -67,6 +77,7 @@ First tracked version.
 - Home page with quick join and saved meetings.
 - Settings window, tray icon, and self-install to `%LOCALAPPDATA%\Programs\MeetDesk`.
 
+[2.5.2]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.2
 [2.5.1]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.1
 [2.5.0]: https://github.com/Dufforth/meetdesk/releases/tag/v2.5.0
 [2.4.2]: https://github.com/Dufforth/meetdesk/releases/tag/v2.4.2

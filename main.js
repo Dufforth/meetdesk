@@ -812,6 +812,13 @@ ipcMain.on('call:popout', (e, cmd) => {
   else if (cmd === 'exit-fullscreen') c.setFullScreen(false);
   if (!t.view.webContents.isDestroyed()) t.view.webContents.send('call:popout-state', { onTop: c.isAlwaysOnTop() });
 });
+ipcMain.on('call:mic-debug', (_e, info) => {
+  try {
+    const f = path.join(app.getPath('userData'), 'mic-debug.json');
+    let log = []; try { log = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+    log.push(info); fs.writeFileSync(f, JSON.stringify(log.slice(-20), null, 2));
+  } catch {}
+});
 ipcMain.on('call:popout-debug', (_e, info) => {
   try {
     const f = path.join(app.getPath('userData'), 'popout-debug.json');
@@ -856,6 +863,7 @@ function widgetPlace(name, w, h) {
 // (mixed-DPI setups), so we put the widget on its saved spot again right after showing it.
 function showWidget(w) {
   if (!w || w.isDestroyed() || w.isVisible()) return;
+  w.anchorRight = null;
   // Only move it when it is really somewhere else: on mixed-DPI setups even a "move to the same
   // spot" can shift a window, so never re-apply a position it already has. The spot is worked out
   // from the current size each time (the idle widget can resize itself right after it is shown).
@@ -918,7 +926,7 @@ ipcMain.on('md:drag-start', (e) => {
   }, 12));
 });
 function stopDrag(w) {
-  clearInterval(drags.get(w.id)); drags.delete(w.id);
+  clearInterval(drags.get(w.id)); drags.delete(w.id); w.anchorRight = null;
   if (!w.isDestroyed()) { w.placing = false; rememberWidget(w); }
 }
 ipcMain.on('md:drag-end', (e) => { const w = BrowserWindow.fromWebContents(e.sender); w && stopDrag(w); });
@@ -928,7 +936,9 @@ ipcMain.on('md:widget-size', (e, wd, h) => {
   const b = w.getBounds();
   const nw = wd ? Math.max(w.widgetName === 'idle' ? 30 : 80, Math.min(600, Math.round(wd))) : b.width;
   const nh = h ? Math.max(30, Math.min(600, Math.round(h))) : b.height;
-  const x = w.widgetName === 'idle' ? b.x + b.width - nw : b.x;   // idle grows/shrinks from its right edge
+  // idle grows/shrinks from a fixed right edge (kept on the window so DPI rounding can't make it creep)
+  if (w.widgetName === 'idle' && w.anchorRight == null) w.anchorRight = b.x + b.width;
+  const x = w.widgetName === 'idle' ? w.anchorRight - nw : b.x;
   if (b.height !== nh || b.width !== nw) { w.setBounds({ x, y: b.y, width: nw, height: nh }); }
 });
 
@@ -988,17 +998,20 @@ function idleTick() {
   const visible = !!settings.idleEnabled && when && !idle.dismissed;
   const changed = visible !== idle.visible;
   idle.visible = visible;
-  const payload = { ...info, visible };
+  const scale = ({ small: 0.75, compact: 0.88, normal: 1, large: 1.2 })[settings.statusSize] || 0.88;
+  const inBar = settings.idleDisplay === 'status';
+  const payload = { ...info, visible, scale, inBar };
   const card = widgets.idle;
   if (card && !card.isDestroyed()) {
-    if (visible && settings.idleDisplay !== 'status') { card.webContents.send('md:idle', payload); showWidget(card); }
+    // Status-bar mode still pops up the countdown card in the last minute so it can't be missed.
+    if (visible && (!inBar || info.remaining <= 60)) { card.webContents.send('md:idle', payload); showWidget(card); }
     else if (card.isVisible()) card.hide();
   }
   const st = widgets.status;
   if (st && !st.isDestroyed()) st.webContents.send('md:idle', settings.idleDisplay === 'status' ? payload : { visible: false });
   if (changed) updateWidgets();
 }
-ipcMain.on('md:idle-dismiss', () => { idle.dismissed = true; idleTick(); });
+ipcMain.on('md:idle-dismiss', () => { idle.dismissed = true; idleTick(); });   // no longer sent by the widget (v2.5.2: click switches views)
 
 // ---------------------------------------------------------------- taskbar status (Windows)
 // Red taskbar button while your mic is on, amber when you talk while muted, plus a small

@@ -67,6 +67,12 @@ module.exports = (api) => {
     const zoom = api.newTab(api.normalizeInput('https://us02web.zoom.us/j/81234567890?pwd=abc'));
     const teams = api.newTab('https://teams.microsoft.com/l/meetup-join/xyz');
     await wait(3000);
+    // Teams mic state variants (real Teams DOM unverified)
+    const tset = async (js) => { await teams.view.webContents.executeJavaScript(`(()=>{const b=document.getElementById('microphone-button');${js}})()`); await wait(1200); return teams.state.muted; };
+    log('teams mic', 'mic-off', await tset(`b.setAttribute('data-state','mic-off')`), 'mic', await tset(`b.setAttribute('data-state','mic')`),
+      'muted', await tset(`b.setAttribute('data-state','muted')`), 'unmuted', await tset(`b.setAttribute('data-state','unmuted')`),
+      'label Unmute', await tset(`b.removeAttribute('data-state');b.setAttribute('aria-label','Unmute mic (Ctrl+Shift+M)')`),
+      'label Mute', await tset(`b.setAttribute('aria-label','Mute mic (Ctrl+Shift+M)')`), '(expect true false true false true false)');
     log('order before', api.tabs.map((t) => t.title).join(' | '));
     require('electron').ipcMain.emit('md:reorder', {}, [teams.id, meet.id, zoom.id]);
     log('order after', api.tabs.map((t) => t.title).join(' | '));
@@ -91,8 +97,11 @@ module.exports = (api) => {
     await active(); await idleLog('active (expect 0)');
     raw = 200; await idleLog('idle 200s (expect yellow, 100s left)');
     const sz = () => { const b = W.idle.getBounds(); return `${b.width}x${b.height} right=${b.x + b.width}`; };
-    log('idle size (expect circle 50x50)', sz());
+    await wait(400); log('idle size (expect pill ~100x36)', sz());
     await shot(W.idle.webContents, 'idle-circle');
+    const clickIdle = async (sel) => { await W.idle.webContents.executeJavaScript(`document.querySelector('${sel}').dispatchEvent(new Event('md-click'))`); await wait(500); };
+    await clickIdle('#mini'); api.idleTick(); await wait(400); log('after pill click (expect card 220x136, visible)', sz(), W.idle.isVisible());
+    await clickIdle('#card'); api.idleTick(); await wait(400); log('after card click (expect pill, visible)', sz(), W.idle.isVisible());
     raw = 0; await wait(1000); raw = 1; await wait(1000); raw = 2; await idleLog('after a lone blip (expect still ~202s)');
     await active(); await idleLog('after real input (expect reset)');
     raw = 260; await idleLog('idle 260s (expect red)');
@@ -101,7 +110,10 @@ module.exports = (api) => {
     await active(); raw = 400; await idleLog('idle 400s (expect over, keeps counting)');
     await wait(2000); await idleLog('2 s later (expect 402)');
     await shot(W.idle.webContents, 'idle-over');
-    api.settings.idleDisplay = 'status'; await idleLog('status mode');
+    api.settings.idleDisplay = 'status'; await idleLog('status mode, over (expect card true)');
+    await active(); raw = 200; await idleLog('status mode, 100s left (expect card false)');
+    await active(); raw = 250; await idleLog('status mode, 50s left (expect card true)');
+    await active(); raw = 400; await idleLog('status mode');
     log('status chip', await W.status.webContents.executeJavaScript(`document.getElementById('idl').className+' '+document.getElementById('idl').textContent`));
     await shot(W.status.webContents, 'idle-status');
     api.openSettings('idle'); await wait(1500);

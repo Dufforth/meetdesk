@@ -78,11 +78,21 @@ function init() {
       leave: () => q('.footer__leave-btn, button[aria-label="Leave"], button[aria-label="Salir"]') || qa('button[aria-label]').find((b) => /^(leave|end)( meeting)?$|^salir$/i.test(b.getAttribute('aria-label').trim())),
     },
     teams: {
-      mic: () => q('#microphone-button, [data-tid="microphone-button"], button[data-inp="microphone-button"]'),
+      // Not verified on a real Teams call yet: mic-debug.json in the app data folder logs what the page shows.
+      mic() {
+        const d = q('#microphone-button, [data-tid="microphone-button"], button[data-inp="microphone-button"], [data-tid="toggle-mute"]');
+        if (d && visible(d)) return d;
+        return qa('button[aria-label], button[title]').filter(visible)
+          .find((b) => /\b(un)?mute\b|\bmic\b|micr[oó]fono|silenciar|reactivar/i.test(label(b)) && !CAM_RE.test(label(b)) && !/speaker|altavoz|everyone|todos|participant/i.test(label(b))) || d || null;
+      },
       muted(b) {
-        const st = b.getAttribute('data-state');
-        if (st) return /off/i.test(st);
-        return /unmute|activar|reactivar/i.test(label(b));
+        const st = (b.getAttribute('data-state') || '').toLowerCase();
+        if (/unmuted|^mic$|(^|-)on$/.test(st)) return false;
+        if (/muted|off|disabled/.test(st)) return true;
+        const l = label(b);
+        if (/\bunmute\b|reactivar|^\s*activar|turn on (the )?mic/i.test(l)) return true;    // the button offers to unmute → muted
+        if (/\bmute\b|silenciar|desactivar|turn off (the )?mic/i.test(l)) return false;
+        return !tracks.live;
       },
       leave: () => q('#hangup-button, [data-tid="hangup-main-btn"], [data-tid="call-hangup"], [data-tid="hangup-leave-button"]'),
     },
@@ -146,9 +156,21 @@ function init() {
       focusActive: !!focus.active,
     };
   }
+  // Teams mic detection is unverified on real calls: log what the page shows when the state changes
+  // (written to mic-debug.json in the app data folder, last 20 entries).
+  function micDebug(s) {
+    try {
+      const attrs = (b) => ({ tag: b.tagName, id: b.id, tid: b.getAttribute('data-tid'), state: b.getAttribute('data-state'),
+        aria: b.getAttribute('aria-label'), title: b.getAttribute('title'), pressed: b.getAttribute('aria-pressed'), visible: visible(b) });
+      const cands = qa('button, [role="button"]').filter((b) => /mic|mute|micr|silenc|audio/i.test(`${b.id} ${b.getAttribute('data-tid') || ''} ${label(b)}`)).slice(0, 12).map(attrs);
+      const m = ad.mic();
+      ipcRenderer.send('call:mic-debug', { at: new Date().toISOString(), url: location.pathname, top: isTop, state: s, chosen: m ? attrs(m) : null, tracks: { ...tracks }, candidates: cands });
+    } catch {}
+  }
   function report(force) {
     const s = readState();
     const key = JSON.stringify(s);
+    if (provider === 'teams' && key !== last && (s.inCall || s.hasMicButton)) micDebug(s);
     const relevant = isTop || s.inCall || s.hasMicButton;
     if (!relevant && !force) return;
     if (force || key !== last || Date.now() - lastSent > 2500) {
