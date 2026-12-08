@@ -8,7 +8,7 @@ All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://s
 - **Idle timer.** Counts how long your PC has had no keyboard or mouse input, in any app, so you notice before a time tracker marks you idle. It counts down from a limit you choose (5 minutes by default), then keeps counting your idle time instead of starting over. Colours: green while more than 3 minutes are left, yellow for 3 to 1 minutes, red in the last minute and after.
   - Shows in its own floating card in the CloudApper style (cloud loader), which you can drag anywhere and click to hide until you are back, or inside the floating status bar.
   - A lone input event from another app or a driver no longer restarts the timer; it only resets when you really use the keyboard or mouse.
-  - Settings ? Idle timer: on/off, limit (1 to 30 minutes), where to show it, when to show it (after 10 seconds idle, only in the last minute, or always).
+  - Settings → Idle timer: on/off, limit (1 to 30 minutes), where to show it, when to show it (after 10 seconds idle, only in the last minute, or always).
 
 ## [2.4.2] - 2026-12-07
 
