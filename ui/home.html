@@ -60,6 +60,9 @@
   .prov { font-size:10px; font-weight:700; letter-spacing:.4px; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:2px 6px; flex-shrink:0; }
   .icon { background:none; color:var(--dim); width:32px; height:32px; border-radius:8px; display:grid; place-items:center; opacity:0; transition:opacity .12s, background .12s; }
   .item:hover .icon, .icon:focus { opacity:1; }
+  .nk { opacity:0; background:none; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:2px 6px; font-size:10px; font-weight:700; flex-shrink:0; }
+  .item:hover .nk, .nk:focus, .nk.on { opacity:1; }
+  .nk.on { background:#f28b8233; color:#f6aea9; border-color:transparent; }
   .icon:hover { background:#36383d; color:#fff; }
   .join { background:var(--green); color:#fff; padding:0 16px; height:32px; font-weight:600; font-size:13px; border-radius:9px; }
   .join:hover { filter:brightness(1.1); }
@@ -161,6 +164,7 @@ function render(d) {
       <div class="av ${p}">${esc(initials(s.name))}</div>
       <div class="info"><b data-name="${s.id}">${esc(s.name)}</b><small>${esc(s.url.replace(/^https:\/\//, ''))}</small></div>
       <span class="prov">${PROV[p]}</span>
+      ${s.canNoKrisp ? `<button class="nk ${s.noKrisp ? 'on' : ''}" title="${s.noKrisp ? 'This meeting never uses Krisp. Click to use Krisp again' : 'Never use Krisp in this meeting (real microphone and speakers)'}" data-nk="${s.id}">NO KRISP</button>` : ''}
       <button class="icon" title="Rename" data-rename="${s.id}">✎</button>
       <button class="icon" title="Remove" data-remove="${s.id}">✕</button>
       <button class="join">Join</button>
@@ -176,6 +180,8 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('.add, input')) return;
   const r = e.target.closest('[data-remove]');
   if (r) return md.send('md:remove-saved', r.dataset.remove);
+  const nk = e.target.closest('[data-nk]');
+  if (nk) return md.send('md:saved-nokrisp', nk.dataset.nk);
   const rn = e.target.closest('[data-rename]');
   if (rn) {
     const b = document.querySelector(`[data-name="${rn.dataset.rename}"]`);

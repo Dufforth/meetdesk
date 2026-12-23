@@ -1,6 +1,6 @@
 {
   "name": "meetdesk",
-  "version": "2.5.3",
+  "version": "2.6.0",
   "description": "Windows desktop app for Google Meet (plus Zoom and Teams web) with tabs, mute control, a mic-live indicator and a pop-out shared screen",
   "main": "main.js",
   "scripts": {
@@ -12,7 +12,10 @@
   },
   "author": "Pablo Huanca",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/Dufforth/meetdesk.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dufforth/meetdesk.git"
+  },
   "devDependencies": {
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0"

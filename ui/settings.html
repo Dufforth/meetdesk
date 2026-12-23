@@ -51,6 +51,7 @@
   <h1>Settings</h1>
   <a data-s="general" class="on">General</a>
   <a data-s="widgets">Meeting indicators</a>
+  <a data-s="nokrisp">Meetings without Krisp</a>
   <a data-s="captions">Captions & screen share</a>
   <a data-s="idle">Idle timer</a>
   <a data-s="look">Appearance</a>
@@ -75,6 +76,10 @@ const S = {
     { key: 'speakersEnabled', type: 'toggle', label: 'Show who is talking in the floating status bar', help: 'The status bar shows the profile picture and name of whoever is talking, like Discord. Google Meet only (it reads Meet’s speaking animation).' },
     { key: 'speakerWidget', type: 'select', label: 'Separate “Speaking” widget', help: 'An extra floating list of everyone talking. Usually not needed, since the status bar already shows the speaker.', options: [['off', 'Off'], ['away', 'When the meeting is not on screen'], ['always', 'Always during a meeting']] },
     { type: 'button', label: 'Widget positions', help: 'Put every floating widget back in its default spot.', text: 'Reset positions', action: () => md.send('md:reset-widgets') },
+  ]},
+  nokrisp: { title: 'Meetings without Krisp', rows: [
+    { key: 'noKrispMic', type: 'device', kind: 'audioinput', label: 'Microphone', help: 'Used only in meetings marked “Never use Krisp in this meeting” (right-click the meeting tab, or NO KRISP next to a saved meeting). Applies the next time you join.' },
+    { key: 'noKrispSpeaker', type: 'device', kind: 'audiooutput', label: 'Speaker or headphones', help: 'Automatic uses the Windows default device, or the first real one if the default is Krisp.' },
   ]},
   captions: { title: 'Captions & screen share', rows: [
     { key: 'captionsHideInMeeting', type: 'toggle', label: 'Hide Meet’s own captions while the floating captions window is open', help: 'Keeps the meeting view clear. Turn on captions with the CC button in the top bar.' },
@@ -128,6 +133,15 @@ function row(r) {
   } else if (r.type === 'select') {
     el.innerHTML = lbl + `<select>${r.options.map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
     el.querySelector('select').onchange = (e) => set(r.key, e.target.value, el.querySelector('.msg'));
+  } else if (r.type === 'device') {
+    el.innerHTML = lbl + '<select></select>';
+    const sel = el.querySelector('select');
+    navigator.mediaDevices.enumerateDevices().then((ds) => {
+      const names = ds.filter((d) => d.kind === r.kind && d.label && !['default', 'communications'].includes(d.deviceId) && !/krisp/i.test(d.label)).map((d) => d.label);
+      if (v && !names.includes(v)) names.push(v);   // chosen device is unplugged right now
+      sel.innerHTML = ['', ...names].map((n) => `<option value="${esc(n)}" ${n === v ? 'selected' : ''}>${esc(n || 'Automatic')}</option>`).join('');
+    });
+    sel.onchange = () => set(r.key, sel.value, el.querySelector('.msg'));
   } else if (r.type === 'range') {
     el.innerHTML = lbl + `<input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}"><span class="val">${v}</span>`;
     const inp = el.querySelector('input');

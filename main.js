@@ -43,6 +43,9 @@ const DEFAULTS = {
   useSiteIcon: true,             // use the icon Google Meet's website provides
   taskbarStatus: true,           // colour the taskbar button + mute buttons on its thumbnail
   saved: [],                     // [{id, name, url}]
+  noKrisp: {},                   // meetings that never use Krisp's virtual devices: { meetingKey: true }
+  noKrispMic: '',                // device labels to use in those meetings ('' = automatic)
+  noKrispSpeaker: '',
   widgetPos: {},
   popoutOnTop: false,            // pop-out shared screen window stays on top
   installPrompted: false,
@@ -111,6 +114,21 @@ const isMeetingLink = (u) => {
 };
 // Sign-in pop-ups need a real window (they talk back to their opener); everything else opens as a tab.
 const isSignInHost = (u) => /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com|zoom\.us|.*\.zoom\.us)$/i.test(hostOf(u)) && /signin|login|oauth|authorize|ServiceLogin|saml/i.test(u);
+
+// Identifies a meeting whatever link it was opened from (null when the URL has no meeting in it).
+function meetingKey(u) {
+  let url; try { url = new URL(u); } catch { return null; }
+  const p = providerOf(u);
+  if (p === 'meet') { const m = /^\/([a-z]{3}-[a-z]{4}-[a-z]{3})(\/|$)/i.exec(url.pathname); return m && `meet:${m[1].toLowerCase()}`; }
+  if (p === 'zoom') { const m = /\/(?:j|w|s|wc|wc\/join)\/(\d{9,})/.exec(url.pathname); return m && `zoom:${m[1]}`; }
+  if (p === 'teams') {
+    let s = u;
+    for (let i = 0; i < 3; i++) { try { s = decodeURIComponent(s); } catch { break; } }
+    const m = /19:meeting_[\w-]+@thread\.v2/i.exec(s) || /\/meet\/(\d+)/.exec(s);
+    return m && `teams:${m[1] || m[0]}`;
+  }
+  return null;
+}
 
 function zoomWebUrl(u) {
   try {
@@ -469,6 +487,7 @@ function newTab(url, opts = {}) {
     id, kind, view, url, title: isHome ? 'Home' : (opts.title || 'Loading…'), customTitle: isHome ? null : (opts.title || null),
     provider: isHome ? 'home' : providerOf(url), audioMuted: false, audible: false,
     frames: new Map(), speakers: [], captions: [],
+    key: isHome ? null : meetingKey(url), noKrispOn: false,   // noKrispOn: what the loaded page is using
     state: { inCall: false, muted: true, talkingMuted: false, presenting: false, captionsOn: false, focusActive: false },
   };
   tabs.push(tab);
@@ -501,8 +520,17 @@ function newTab(url, opts = {}) {
       tab.url = u; tab.provider = providerOf(u);
       tab.title = cleanTitle(wc.getTitle(), u, tab.provider); sendTabs();
     };
-    wc.on('did-navigate', onNav);
-    wc.on('did-navigate-in-page', onNav);
+    // Zoom and Teams drop the meeting id from the address after joining, so the last one seen is kept.
+    const onKey = (u) => { const k = meetingKey(u); if (k || ['meet', 'calendar', 'claude'].includes(providerOf(u))) tab.key = k; };
+    wc.on('did-navigate', (e, u) => { onKey(u); if (!isCallProvider(providerOf(u))) tab.noKrispOn = false; onNav(e, u); });
+    wc.on('did-navigate-in-page', (e, u, isMainFrame) => {
+      if (isMainFrame) {
+        onKey(u);
+        // Went into a marked meeting without a page load: load it again so the setting applies.
+        if (isCallProvider(providerOf(u)) && noKrispFor(tab.key) !== tab.noKrispOn && !tab.state.inCall) wc.reload();
+      }
+      onNav(e, u);
+    });
     wc.on('audio-state-changed', (e) => { tab.audible = !!e.audible; sendTabs(); });
     wc.on('render-process-gone', () => { tab.frames.clear(); recompute(tab); });
     wc.on('did-create-window', (child, { frameName }) => {
@@ -587,7 +615,7 @@ function sendTabs() {
       id: t.id, kind: t.kind, provider: t.provider, title: tabTitle(t), renamed: !!t.customTitle,
       inCall: t.state.inCall, muted: t.state.muted, live: isLive(t), talkingMuted: t.state.talkingMuted,
       audioMuted: t.audioMuted, audible: t.audible, presenting: t.state.presenting,
-      captionsOn: t.state.captionsOn, focusActive: t.state.focusActive,
+      captionsOn: t.state.captionsOn, focusActive: t.state.focusActive, noKrisp: t.noKrispOn,
     })),
   });
 }
@@ -647,6 +675,33 @@ ipcMain.on('call:key', (e, key) => {
 ipcMain.on('call:notice', (_e, msg) => win && win.webContents.send('md:toast', String(msg).slice(0, 200)));
 
 ipcMain.handle('call:get-config', () => callConfig());
+
+// ---------------------------------------------------------------- "No Krisp" meetings
+const isCallProvider = (p) => ['meet', 'zoom', 'teams'].includes(p);
+const noKrispFor = (key) => !!(key && settings.noKrisp[key]);
+// Asked by every meeting page before its own code runs (preload-call.js). returnValue is sent on the first assignment: set it once, always.
+ipcMain.on('call:nokrisp', (e, url, isTop) => {
+  const t = tabByWc(e.sender);
+  if (!t) { e.returnValue = null; return; }
+  const key = (isTop && meetingKey(url)) || (isTop && providerOf(url) === 'meet' ? null : t.key);
+  const on = noKrispFor(key) && isCallProvider(providerOf(url));
+  if (isTop && t.noKrispOn !== on) { t.noKrispOn = on; setImmediate(sendTabs); }
+  e.returnValue = !on ? null : { pattern: (process.env.MEETDESK_TEST && process.env.MEETDESK_KRISP_RE) || 'krisp', mic: settings.noKrispMic, speaker: settings.noKrispSpeaker };
+});
+function setNoKrisp(key, on) {
+  if (!key) return;
+  if (on) settings.noKrisp[key] = true; else delete settings.noKrisp[key];
+  saveSettings(); pushHome();
+  for (const t of tabs.filter((x) => x.key === key && x.noKrispOn !== on)) {
+    if (t.state.inCall) {
+      const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Rejoin now', 'Next time I join'], defaultId: 1, cancelId: 1,
+        title: on ? 'No Krisp' : 'Use Krisp again', message: `${tabTitle(t)} has to be reloaded for this to apply.`,
+        detail: on ? 'Until you rejoin, this call can still be recorded by Krisp.' : 'Until you rejoin, this call keeps using your real microphone and speakers.' });
+      if (r !== 0) continue;
+    }
+    t.view.webContents.reload();
+  }
+}
 
 function callConfig() {
   return {
@@ -1172,7 +1227,7 @@ function registerHotkey(acc) {
 ipcMain.handle('md:get-settings', () => publicSettings());
 ipcMain.handle('md:set-setting', (_e, key, value) => {
   if (key === 'startWithWindows') { app.setLoginItemSettings({ openAtLogin: !!value }); return { ok: true }; }
-  if (!(key in DEFAULTS) || ['saved', 'widgetPos', 'installPrompted'].includes(key)) return { ok: false, message: 'Unknown setting' };
+  if (!(key in DEFAULTS) || ['saved', 'noKrisp', 'widgetPos', 'installPrompted'].includes(key)) return { ok: false, message: 'Unknown setting' };
   if (key === 'taskbarStatus') lastTaskbarKey = '';
   if (key === 'muteHotkey') {
     lastTaskbarKey = '';
@@ -1250,6 +1305,8 @@ ipcMain.on('md:tab-menu', (_e, id) => {
     { label: t.audioMuted ? 'Unmute meeting audio' : 'Mute meeting audio', accelerator: 'Ctrl+Shift+A', click: () => toggleTabAudio(t) },
     { label: t.state.muted ? 'Unmute my microphone' : 'Mute my microphone', enabled: t.state.inCall, click: () => setMute(t, !t.state.muted) },
     { type: 'separator' },
+    { label: 'Never use Krisp in this meeting', type: 'checkbox', checked: noKrispFor(t.key), enabled: !!t.key, click: () => setNoKrisp(t.key, !noKrispFor(t.key)) },
+    { type: 'separator' },
     { label: 'Save to my meetings', click: () => saveMeeting(tabTitle(t), t.view.webContents.getURL()) },
     { label: 'Copy meeting link', click: () => clipboard.writeText(t.view.webContents.getURL()) },
     { label: 'Invite Claude to this meeting', click: () => inviteClaude(t) },
@@ -1273,10 +1330,11 @@ function saveMeeting(name, url) {
 ipcMain.on('md:save-meeting', (_e, name, url) => saveMeeting(name, url));
 ipcMain.on('md:remove-saved', (_e, id) => { settings.saved = settings.saved.filter((s) => s.id !== id); saveSettings(); pushHome(); });
 ipcMain.on('md:rename-saved', (_e, id, name) => { const s = settings.saved.find((x) => x.id === id); if (s && name) { s.name = name.slice(0, 80); saveSettings(); pushHome(); } });
+ipcMain.on('md:saved-nokrisp', (_e, id) => { const s = settings.saved.find((x) => x.id === id); const k = s && meetingKey(s.url); setNoKrisp(k, !noKrispFor(k)); });
 ipcMain.handle('md:home-data', () => homeData());
 
 function homeData() {
-  return { saved: settings.saved, hotkey: settings.muteHotkey.replace('CommandOrControl', 'Ctrl') };
+  return { saved: settings.saved.map((s) => { const k = meetingKey(s.url); return { ...s, canNoKrisp: !!k, noKrisp: noKrispFor(k) }; }), hotkey: settings.muteHotkey.replace('CommandOrControl', 'Ctrl') };
 }
 function pushHome() {
   const home = tabs.find((t) => t.kind === 'home');
@@ -1298,7 +1356,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
     loadSettings();
     setupSession();
-    if (process.env.MEETDESK_TEST) require('./test/harness')({ get tabs() { return tabs; }, widgets, newTab, setMute, toggleMuteHotkey, toggleCaptions, toggleTabAudio, activateTab, updateWidgets, homeData, fetchSiteIcon, toggleCaptions, openSettings, normalizeInput, idleTick, idleInfo, setIdleRaw: (fn) => { idleRaw = fn; }, get settingsWin() { return settingsWin; }, get win() { return win; }, settings, PARTITION });
+    if (process.env.MEETDESK_TEST) require(process.env.MEETDESK_TEST === 'nokrisp' ? './test/nokrisp' : './test/harness')({ setNoKrisp, meetingKey, get tabs() { return tabs; }, widgets, newTab, setMute, toggleMuteHotkey, toggleCaptions, toggleTabAudio, activateTab, updateWidgets, homeData, fetchSiteIcon, toggleCaptions, openSettings, normalizeInput, idleTick, idleInfo, setIdleRaw: (fn) => { idleRaw = fn; }, get settingsWin() { return settingsWin; }, get win() { return win; }, settings, PARTITION });
     createWindow();
     createWidget('status', 'status.html', { width: 300, height: 40 });
     createWidget('speakers', 'speakers.html', { width: 260, height: 60 });

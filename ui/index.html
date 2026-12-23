@@ -22,6 +22,7 @@
   .tab .name { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tab .name input { width:100%; background:#202124; color:var(--text); border:1px solid var(--accent); border-radius:4px; font:inherit; padding:1px 4px; outline:none; }
   .prov { font-size:10px; font-weight:700; border-radius:4px; padding:1px 4px; flex-shrink:0; letter-spacing:.3px; }
+  .prov.nk { background:#f28b8233; color:#f6aea9; }
   .prov.meet { background:#1e8e6e33; color:#5fd3b0; } .prov.zoom { background:#2d8cff33; color:#7ab8ff; } .prov.teams { background:#7b83eb33; color:#aab0ff; } .prov.calendar { background:#8ab4f833; color:#8ab4f8; }
   .ib { width:24px; height:24px; border-radius:50%; border:none; display:grid; place-items:center; cursor:pointer; padding:0; flex-shrink:0; background:transparent; color:var(--dim); }
   .ib:hover { background:#5f6368; color:#fff; }
@@ -94,7 +95,7 @@ function render() {
     const mic = !t.inCall ? '' : `<button class="ib ${t.talkingMuted ? 'mic-warn' : t.live ? 'mic-live' : 'mic-muted'}" data-mic="${t.id}" title="${t.talkingMuted ? 'You are talking but muted — click to unmute' : t.live ? 'Microphone ON — click to mute' : 'Muted — click to unmute'}">${t.live ? ICON.micOn : ICON.micOff}</button>`;
     const showAudio = t.audioMuted || t.audible || t.inCall;
     const aud = showAudio ? `<button class="ib ${t.audioMuted ? 'aud-off' : 'aud-on'}" data-aud="${t.id}" title="${t.audioMuted ? 'Meeting audio muted — click to hear it again' : 'Mute this meeting\'s audio (Ctrl+Shift+A)'}">${t.audioMuted ? ICON.volOff : ICON.volOn}</button>` : '';
-    const prov = PROV[t.provider] ? `<span class="prov ${t.provider}">${PROV[t.provider]}</span>` : '';
+    const prov = PROV[t.provider] ? `<span class="prov ${t.provider}">${PROV[t.provider]}</span>${t.noKrisp ? '<span class="prov nk" title="This meeting uses your real microphone and speakers, not Krisp">NO KRISP</span>' : ''}` : '';
     return `<div class="tab ${cls}" data-id="${t.id}" title="${esc(t.title)} — drag to reorder, double-click to rename, right-click for options">
       ${mic}${prov}<span class="name" data-name="${t.id}">${esc(t.title)}</span>${aud}
       <button class="x" data-close="${t.id}" title="Close (Ctrl+W)">×</button></div>`;

@@ -15,6 +15,16 @@ const isPopout = location.protocol === 'about:' && !!window.opener;
 if (!isPopout && (isTop || provider !== 'web')) init();
 
 function init() {
+  // ------------------------------------------------ "No Krisp" meetings (main world, before the page runs)
+  // Synchronous on purpose: the page can ask for the microphone before an async answer arrives.
+  let noKrisp = null;
+  try { noKrisp = ipcRenderer.sendSync('call:nokrisp', location.href, isTop); } catch {}
+  if (noKrisp) {
+    const fn = require('./preload-nokrisp.js');
+    try { contextBridge.executeInMainWorld({ func: fn, args: [noKrisp] }); }
+    catch { webFrame.executeJavaScript(`(${fn})(${JSON.stringify(noKrisp)})`); }
+  }
+
   // ------------------------------------------------ mic track hook (main world)
   const hook = () => {
     if (window.__mdHooked || !navigator.mediaDevices) return;
@@ -44,7 +54,9 @@ function init() {
 
   const tracks = { live: false, any: false, deviceId: null };
   window.addEventListener('message', (e) => {
-    if (e.source === window && e.data && e.data.__md === 'tracks') Object.assign(tracks, e.data);
+    if (e.source !== window || !e.data) return;
+    if (e.data.__md === 'tracks') Object.assign(tracks, e.data);
+    if (noKrisp && e.data.__md === 'notice') ipcRenderer.send('call:notice', String(e.data.text));
   });
 
   let cfg = { swmEnabled: true, swmSensitivity: 5, speakersEnabled: true, captionsHide: false, popoutFullQuality: true, focusHideDelay: 2.5 };
@@ -103,10 +115,12 @@ function init() {
   let meter = null, meterStarting = false, meterFailedAt = 0, loud = 0, talkingUntil = 0;
   async function startMeter() {
     if (meter || meterStarting || Date.now() - meterFailedAt < 30000) return;
+    // This world isn't covered by the No Krisp hook: only open the exact mic the meeting is using.
+    if (noKrisp && !tracks.deviceId) return;
     meterStarting = true;
     try {
       const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: false };
-      if (tracks.deviceId) audio.deviceId = { ideal: tracks.deviceId };
+      if (tracks.deviceId) audio.deviceId = noKrisp ? { exact: tracks.deviceId } : { ideal: tracks.deviceId };
       const s = await navigator.mediaDevices.getUserMedia({ audio });
       const ctx = new AudioContext();
       const an = ctx.createAnalyser(); an.fftSize = 1024;

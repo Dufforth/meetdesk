@@ -2,6 +2,12 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-23
+
+### Added
+- **Meetings without Krisp.** Right-click a meeting tab and choose "Never use Krisp in this meeting" (or click NO KRISP next to a saved meeting). That meeting always uses your real microphone and speakers instead of Krisp's virtual ones, so Krisp has no audio to record. It is remembered for every future session of the same link; other meetings are unchanged. Works for Meet, Zoom and Teams links.
+- Settings > Meetings without Krisp: choose which microphone and speaker those meetings use.
+
 ## [2.5.3] - 2026-12-08
 
 ### Fixed
