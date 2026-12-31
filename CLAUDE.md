@@ -18,7 +18,7 @@ A Windows desktop app (Electron 45) for Google Meet, with Zoom and Teams web cli
 - **Home** (`ui/home.html`): quick join plus saved meetings ("favorites"). The Calendar button opens `calendar.google.com` in a tab. Embedded dashboards (calendar panels, third-party time trackers) and an iCal integration were tried and dropped on purpose; don't bring them back.
 - **App icon:** the tray uses it in calls too (`trayCallImage` adds a red/grey dot) and `setAppDetails` gives it to the taskbar. `updateShortcutIcons` only runs in the installed copy (a dev/test run once repointed the real shortcuts at a temp folder). `scripts/update.ps1` turns `%APPDATA%\MeetDesk\site-icon.png` into the gitignored `build/local-icon.ico` and builds with it, so the locally installed exe has the Meet icon. Downloads Google Meet's web-app manifest icon at runtime (`fetchSiteIcon`, the same icon Chrome uses for "Install Meet"). The user can also pick their own image. Don't bundle Google's logo in the repo.
 - **Self-installer:** on first run from an unzipped folder it offers to copy itself to `%LOCALAPPDATA%\Programs\MeetDesk` and create Desktop and Start-menu shortcuts (`shell.writeShortcutLink`). Set `process.noAsar = true` while copying.
-- **Meetings without Krisp (v2.6):** `settings.noKrisp` holds meeting keys (`meetingKey`: Meet code, Zoom id, Teams thread), so it works from any link. `preload-call.js` asks for the flag with `sendSync('call:nokrisp')` before the page runs and, if set, installs `preload-nokrisp.js` in the main world: it remaps `getUserMedia`, media elements and `AudioContext` from Krisp (or a default that is Krisp) to a real device. The device list is not filtered, because the tabs share one session and Meet could forget Krisp for the other meetings; Meet's own menu may therefore still show Krisp. Changing the flag reloads the tab (asks first during a call). Not verified on a real call yet.
+- **No Krisp option:** "Never use Krisp in this meeting" existed only in 2.6.0 and was removed in 2.7.0 because it caused trouble in calls; don't bring it back.
 - **Settings window:** `ui/settings.html`, open with Ctrl+,. Settings are stored in `%APPDATA%\MeetDesk\settings.json`.
 
 ## Files
@@ -40,6 +40,10 @@ A Windows desktop app (Electron 45) for Google Meet, with Zoom and Teams web cli
 - Manifest: `https://meet.google.com/_/MeetingsDesktopUi/manifest.json` (icons 192 and 512).
 - Not yet verified live: how a remote participant's presentation tile is labelled (we assume "(Presentation)" or "is presenting"), and captions with real speech.
 
+## Widget windows
+- **One status bar per call (v2.8):** each call holds a `statusSlot` until it ends. Slot 1 is `widgets.status` (permanent, also hosts the idle chip); further calls get `status2`, `status3`… on demand, stacked by `stackedPos` until dragged. Test: `MEETDESK_TEST=status` (`test/status.js`).
+- `status` and `idle` are created at startup. `captions` and `speakers` are created on demand (`ensureWidget`) and destroyed when done (`closeWidget`), so `widgets.captions` / `widgets.speakers` are often undefined. Speakers is made at the start of a call when its setting is on; captions when turned on. Messages sent before a page has loaded are lost: wait for `w.ready` / `onReady`.
+
 ## Widget positions
 - Saved on drag end / resize only (not on `moved`, which Windows also fires when it relocates a window at startup); flushed on quit. `onScreen` accepts a spot if part of the widget is on any display, so widgets on the edge between monitors are kept.  Test on mixed-DPI setups (e.g. a 125% laptop with a 100% monitor above it, which gives negative y coordinates).
 
@@ -47,7 +51,8 @@ A Windows desktop app (Electron 45) for Google Meet, with Zoom and Teams web cli
 - `npm install` (npm 11 skips install scripts: run `node node_modules\electron\install.js` once to fetch the Electron binary) then `npm start`.
 - **Update the installed app:** `npm run update` (= `scripts\update.ps1`): builds `dist\win-unpacked` and mirrors it into `%LOCALAPPDATA%\Programs\MeetDesk` (the shortcuts' target), then starts it. `-Force` closes a running installed copy, `-NoLaunch` skips starting. Bump `version` in package.json for each release.
 - Mock test: set the env var `MEETDESK_TEST=1` and start Electron with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream --user-data-dir=<tmp>`. Lines starting `[T]` print results; screenshots go to `MEETDESK_SHOTS` (default: the OS temp folder) as `md-*.png`. Use a temp `--user-data-dir` so it doesn't hit the single-instance lock of a running copy.
-- No Krisp test: `MEETDESK_TEST=nokrisp` (`test/nokrisp.js`), with real devices, or with the fake-device flags plus `MEETDESK_KRISP_RE="Default|Input 1|Output 1"`. Don't run two test copies at once: covered windows make `capturePage` hang. The main harness currently stops at the share picker step (also in 2.5.3).
+- Captions/speakers windows test: `MEETDESK_TEST=widgets` with the fake-device flags (`test/widgets.js`, about 30 s, exit code 1 on failure); add `MD_MEM=1` to only print startup memory.
+- Don't run two test copies at once: covered windows make `capturePage` hang. The main harness currently stops at the share picker step (also in 2.5.3).
 - Windows build: `npm run dist:win` creates the NSIS installer and portable exe in `dist/`.
 - **Release:** add a `## [x.y.z]` section to `CHANGELOG.md`, bump `version` in package.json, commit, then `npm run release`: it builds, tags `vx.y.z`, pushes and creates the GitHub release (Dufforth/meetdesk, public) with both exes and the changelog section as notes.
 

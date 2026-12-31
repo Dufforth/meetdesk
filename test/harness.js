@@ -38,11 +38,11 @@ module.exports = (api) => {
     const capHidden = await meet.view.webContents.executeJavaScript(`(()=>{const b=document.querySelector('.a4cQT');return b?getComputedStyle(b).display:'none-found'})()`);
     log('captions open', api.widgets.captions.isVisible(), 'captionsOn', meet.state.captionsOn, 'menuClicked', menuOpened, 'meetCaptionBox', capHidden, 'blocks', JSON.stringify(meet.captions));
     api.win.hide(); await wait(1500);
-    log('status visible', api.widgets.status.isVisible(), api.widgets.status.getBounds(), 'speakers visible', api.widgets.speakers.isVisible(), JSON.stringify(meet.speakers.map((s) => s.name)));
+    log('status visible', api.widgets.status.isVisible(), api.widgets.status.getBounds(), 'speakers visible', !!api.widgets.speakers?.isVisible(), JSON.stringify(meet.speakers.map((s) => s.name)));
     await wait(1200);
     log('status speaker chip', await api.widgets.status.webContents.executeJavaScript(`(()=>{const s=document.getElementById('spk');return s.classList.contains('on')+' '+document.getElementById('spkNm').textContent+' '+(document.getElementById('spkAv').style.backgroundImage?'avatar':'initial')})()`), 'size', api.widgets.status.getBounds());
     await shot(api.widgets.status.webContents, 'status');
-    await shot(api.widgets.speakers.webContents, 'speakers');
+    if (api.widgets.speakers) await shot(api.widgets.speakers.webContents, 'speakers');
     await shot(api.widgets.captions.webContents, 'captions');
     api.win.show(); await wait(800);
     const popInfo = async () => {
@@ -63,7 +63,7 @@ module.exports = (api) => {
     log('after closing window with X', meet.state.focusActive, await popInfo(), await bigInfo());
     for (let i = 0; i < 2; i++) { meet.view.webContents.send('call:focus'); await wait(1500); log('reopen', i, await popInfo()); if (meet.popout) { meet.popout.emit('moved'); await wait(400); log('saved', JSON.stringify(api.settings.widgetPos.popout)); meet.view.webContents.send('call:focus'); await wait(800); } }
     api.toggleCaptions(meet); await wait(2500);
-    log('captions closed', api.widgets.captions.isVisible(), 'captionsOn', meet.state.captionsOn);
+    log('captions closed', !api.widgets.captions, 'captionsOn', meet.state.captionsOn);
     const zoom = api.newTab(api.normalizeInput('https://us02web.zoom.us/j/81234567890?pwd=abc'));
     const teams = api.newTab('https://teams.microsoft.com/l/meetup-join/xyz');
     await wait(3000);

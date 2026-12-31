@@ -43,9 +43,6 @@ const DEFAULTS = {
   useSiteIcon: true,             // use the icon Google Meet's website provides
   taskbarStatus: true,           // colour the taskbar button + mute buttons on its thumbnail
   saved: [],                     // [{id, name, url}]
-  noKrisp: {},                   // meetings that never use Krisp's virtual devices: { meetingKey: true }
-  noKrispMic: '',                // device labels to use in those meetings ('' = automatic)
-  noKrispSpeaker: '',
   widgetPos: {},
   popoutOnTop: false,            // pop-out shared screen window stays on top
   installPrompted: false,
@@ -60,6 +57,8 @@ function loadSettings() {
     if (!('speakerWidget' in saved)) { settings.speakersEnabled = true; delete settings.speakersMode; }
     // v2.4: the pop-out only opens on demand.
     delete settings.focusAuto;
+    // v2.7: the "No Krisp" meetings option was removed.
+    delete settings.noKrisp; delete settings.noKrispMic; delete settings.noKrispSpeaker;
   } catch {}
 }
 let saveTimer = null;
@@ -114,21 +113,6 @@ const isMeetingLink = (u) => {
 };
 // Sign-in pop-ups need a real window (they talk back to their opener); everything else opens as a tab.
 const isSignInHost = (u) => /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com|zoom\.us|.*\.zoom\.us)$/i.test(hostOf(u)) && /signin|login|oauth|authorize|ServiceLogin|saml/i.test(u);
-
-// Identifies a meeting whatever link it was opened from (null when the URL has no meeting in it).
-function meetingKey(u) {
-  let url; try { url = new URL(u); } catch { return null; }
-  const p = providerOf(u);
-  if (p === 'meet') { const m = /^\/([a-z]{3}-[a-z]{4}-[a-z]{3})(\/|$)/i.exec(url.pathname); return m && `meet:${m[1].toLowerCase()}`; }
-  if (p === 'zoom') { const m = /\/(?:j|w|s|wc|wc\/join)\/(\d{9,})/.exec(url.pathname); return m && `zoom:${m[1]}`; }
-  if (p === 'teams') {
-    let s = u;
-    for (let i = 0; i < 3; i++) { try { s = decodeURIComponent(s); } catch { break; } }
-    const m = /19:meeting_[\w-]+@thread\.v2/i.exec(s) || /\/meet\/(\d+)/.exec(s);
-    return m && `teams:${m[1] || m[0]}`;
-  }
-  return null;
-}
 
 function zoomWebUrl(u) {
   try {
@@ -487,7 +471,6 @@ function newTab(url, opts = {}) {
     id, kind, view, url, title: isHome ? 'Home' : (opts.title || 'Loading…'), customTitle: isHome ? null : (opts.title || null),
     provider: isHome ? 'home' : providerOf(url), audioMuted: false, audible: false,
     frames: new Map(), speakers: [], captions: [],
-    key: isHome ? null : meetingKey(url), noKrispOn: false,   // noKrispOn: what the loaded page is using
     state: { inCall: false, muted: true, talkingMuted: false, presenting: false, captionsOn: false, focusActive: false },
   };
   tabs.push(tab);
@@ -520,17 +503,8 @@ function newTab(url, opts = {}) {
       tab.url = u; tab.provider = providerOf(u);
       tab.title = cleanTitle(wc.getTitle(), u, tab.provider); sendTabs();
     };
-    // Zoom and Teams drop the meeting id from the address after joining, so the last one seen is kept.
-    const onKey = (u) => { const k = meetingKey(u); if (k || ['meet', 'calendar', 'claude'].includes(providerOf(u))) tab.key = k; };
-    wc.on('did-navigate', (e, u) => { onKey(u); if (!isCallProvider(providerOf(u))) tab.noKrispOn = false; onNav(e, u); });
-    wc.on('did-navigate-in-page', (e, u, isMainFrame) => {
-      if (isMainFrame) {
-        onKey(u);
-        // Went into a marked meeting without a page load: load it again so the setting applies.
-        if (isCallProvider(providerOf(u)) && noKrispFor(tab.key) !== tab.noKrispOn && !tab.state.inCall) wc.reload();
-      }
-      onNav(e, u);
-    });
+    wc.on('did-navigate', onNav);
+    wc.on('did-navigate-in-page', onNav);
     wc.on('audio-state-changed', (e) => { tab.audible = !!e.audible; sendTabs(); });
     wc.on('render-process-gone', () => { tab.frames.clear(); recompute(tab); });
     wc.on('did-create-window', (child, { frameName }) => {
@@ -615,7 +589,7 @@ function sendTabs() {
       id: t.id, kind: t.kind, provider: t.provider, title: tabTitle(t), renamed: !!t.customTitle,
       inCall: t.state.inCall, muted: t.state.muted, live: isLive(t), talkingMuted: t.state.talkingMuted,
       audioMuted: t.audioMuted, audible: t.audible, presenting: t.state.presenting,
-      captionsOn: t.state.captionsOn, focusActive: t.state.focusActive, noKrisp: t.noKrispOn,
+      captionsOn: t.state.captionsOn, focusActive: t.state.focusActive,
     })),
   });
 }
@@ -662,7 +636,7 @@ ipcMain.on('call:captions', (e, blocks) => {
   t.captions = blocks;
   if (captionsOpen && (captionsTabId === t.id || captionsTabId == null)) {
     captionsTabId = t.id;
-    widgets.captions?.webContents.send('md:captions', { title: tabTitle(t), blocks, fontSize: settings.captionsFontSize, lines: settings.captionsLines });
+    sendCaptions();
   }
 });
 
@@ -675,33 +649,6 @@ ipcMain.on('call:key', (e, key) => {
 ipcMain.on('call:notice', (_e, msg) => win && win.webContents.send('md:toast', String(msg).slice(0, 200)));
 
 ipcMain.handle('call:get-config', () => callConfig());
-
-// ---------------------------------------------------------------- "No Krisp" meetings
-const isCallProvider = (p) => ['meet', 'zoom', 'teams'].includes(p);
-const noKrispFor = (key) => !!(key && settings.noKrisp[key]);
-// Asked by every meeting page before its own code runs (preload-call.js). returnValue is sent on the first assignment: set it once, always.
-ipcMain.on('call:nokrisp', (e, url, isTop) => {
-  const t = tabByWc(e.sender);
-  if (!t) { e.returnValue = null; return; }
-  const key = (isTop && meetingKey(url)) || (isTop && providerOf(url) === 'meet' ? null : t.key);
-  const on = noKrispFor(key) && isCallProvider(providerOf(url));
-  if (isTop && t.noKrispOn !== on) { t.noKrispOn = on; setImmediate(sendTabs); }
-  e.returnValue = !on ? null : { pattern: (process.env.MEETDESK_TEST && process.env.MEETDESK_KRISP_RE) || 'krisp', mic: settings.noKrispMic, speaker: settings.noKrispSpeaker };
-});
-function setNoKrisp(key, on) {
-  if (!key) return;
-  if (on) settings.noKrisp[key] = true; else delete settings.noKrisp[key];
-  saveSettings(); pushHome();
-  for (const t of tabs.filter((x) => x.key === key && x.noKrispOn !== on)) {
-    if (t.state.inCall) {
-      const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Rejoin now', 'Next time I join'], defaultId: 1, cancelId: 1,
-        title: on ? 'No Krisp' : 'Use Krisp again', message: `${tabTitle(t)} has to be reloaded for this to apply.`,
-        detail: on ? 'Until you rejoin, this call can still be recorded by Krisp.' : 'Until you rejoin, this call keeps using your real microphone and speakers.' });
-      if (r !== 0) continue;
-    }
-    t.view.webContents.reload();
-  }
-}
 
 function callConfig() {
   return {
@@ -776,19 +723,23 @@ function toggleCaptions(t) {
 
 function setCaptionsWindow(open) {
   captionsOpen = open;
-  const w = widgets.captions;
-  if (!w || w.isDestroyed()) return;
   if (open) {
-    const t = tabById(captionsTabId);
-    w.webContents.send('md:captions', { title: t ? tabTitle(t) : '', blocks: t ? t.captions : [], fontSize: settings.captionsFontSize, lines: settings.captionsLines });
-    showWidget(w);
+    const w = ensureWidget('captions', () => { sendCaptions(); showWidget(w); });
+    if (w.ready) { sendCaptions(); showWidget(w); }
   } else {
     const t = tabById(captionsTabId);
     if (t) t.view.webContents.send('call:set-captions', false);
-    w.hide();
     captionsTabId = null;
+    closeWidget('captions');
   }
   broadcastConfig(); sendTabs();
+}
+
+function sendCaptions() {
+  const w = widgets.captions;
+  if (!w || w.isDestroyed()) return;
+  const t = tabById(captionsTabId);
+  w.webContents.send('md:captions', { title: t ? tabTitle(t) : '', blocks: t ? t.captions : [], fontSize: settings.captionsFontSize, lines: settings.captionsLines });
 }
 
 function meetingLink(t) {
@@ -899,9 +850,25 @@ ipcMain.on('call:popout-debug', (_e, info) => {
 function defaultPos(name, w, h) {
   const wa = screen.getPrimaryDisplay().workArea;
   if (name === 'status') return { x: Math.round(wa.x + wa.width / 2 - w / 2), y: wa.y + 12 };
+  if (/^status\d+$/.test(name) && widgets.status && !widgets.status.isDestroyed()) return stackedPos(name, w, h);
   if (name === 'speakers') return { x: wa.x + wa.width - w - 16, y: wa.y + 90 };
   if (name === 'idle') return { x: wa.x + wa.width - w - 16, y: wa.y + 16 };
   return { x: Math.round(wa.x + wa.width / 2 - w / 2), y: wa.y + wa.height - h - 40 };
+}
+
+// Bars of further calls go under the first one (above it near the bottom of the screen), in the first free spot.
+function stackedPos(name, w, h) {
+  const base = widgets.status.getBounds();
+  const a = screen.getDisplayMatching(base).workArea;
+  const others = Object.entries(widgets).filter(([n, o]) => /^status\d*$/.test(n) && n !== name && !o.isDestroyed()).map(([, o]) => o.getBounds());
+  const dir = base.y + base.height * 4 > a.y + a.height ? -1 : 1;
+  const x = Math.max(a.x, Math.min(base.x, a.x + a.width - w));
+  let y = base.y;
+  for (let i = 0; i < 20; i++) {
+    y += dir * (Math.max(h, base.height) + 2);
+    if (!others.some((o) => x < o.x + o.width && o.x < x + w && y < o.y + o.height && o.y < y + h)) break;
+  }
+  return { x, y };
 }
 
 // A saved spot is usable if enough of the widget (40x20 px) still lands on some screen.
@@ -950,10 +917,14 @@ function showWidget(w) {
   }, 150);
 }
 
-function rememberWidget(w) {
+// Windows can report a resizable window a few pixels bigger than asked (display scaling), so moving
+// one keeps its saved size; otherwise it would grow each time it is opened and dragged.
+function rememberWidget(w, resized = false) {
   if (!w || w.isDestroyed() || !w.widgetName || w.placing) return;
   const b = w.getBounds();
-  settings.widgetPos[w.widgetName] = { x: b.x, y: b.y, w: b.width, h: b.height };
+  const old = settings.widgetPos[w.widgetName];
+  const size = !resized && w.isResizable() && old && old.w ? old : { w: b.width, h: b.height };
+  settings.widgetPos[w.widgetName] = { x: b.x, y: b.y, w: size.w, h: size.h };
   saveSettings();
 }
 
@@ -973,9 +944,36 @@ function createWidget(name, file, { width, height, resizable = false, transparen
   w.widgetName = name;
   // Positions are saved when a drag ends (stopDrag) or the user resizes; not on 'moved',
   // which Windows also fires when it relocates a window by itself at startup.
-  if (resizable) w.on('resized', () => rememberWidget(w));
+  if (resizable) w.on('resized', () => rememberWidget(w, true));
   widgets[name] = w;
+  w.on('closed', () => {
+    if (widgets[name] !== w) return;
+    delete widgets[name];
+    if (name === 'captions' && captionsOpen && !quitting) setCaptionsWindow(false);   // closed by Windows (Alt+F4)
+  });
   return w;
+}
+
+// Captions and speakers are rarely used and each window costs a whole renderer process, so they
+// only exist while they are needed. A new page misses messages sent before it has loaded:
+// onReady runs once it has, to send the current data and show the window.
+const STATUS_WIDGET = ['status.html', { width: 300, height: 40 }];
+const LAZY_WIDGETS = {
+  speakers: ['speakers.html', { width: 260, height: 60 }],
+  captions: ['captions.html', { width: 720, height: 170, resizable: true, transparent: false, focusable: true, minW: 320, minH: 90 }],
+};
+function ensureWidget(name, onReady) {
+  if (widgets[name] && !widgets[name].isDestroyed()) return widgets[name];
+  const w = createWidget(name, ...(LAZY_WIDGETS[name] || STATUS_WIDGET));   // status2, status3… : one bar per extra call
+  w.webContents.once('did-finish-load', () => { w.ready = true; onReady(); });
+  return w;
+}
+function closeWidget(name) {
+  const w = widgets[name];
+  delete widgets[name];
+  if (!w || w.isDestroyed()) return;
+  clearInterval(drags.get(w.id)); drags.delete(w.id);
+  w.destroy();
 }
 
 // Manual dragging: reliable for non-focusable windows and across monitors.
@@ -1123,6 +1121,30 @@ function setJumpList() {
   } catch {}
 }
 
+const statusName = (slot) => (slot > 1 ? `status${slot}` : 'status');
+function updateStatusBar(w, t) {
+  if (!w || w.isDestroyed()) return;
+  let show = false;
+  if (t) {
+    switch (settings.statusMode) {
+      case 'always': show = true; break;
+      case 'away': show = !meetingOnScreen(t); break;
+      case 'live': show = isLive(t) && !meetingOnScreen(t); break;
+      default: show = false;
+    }
+    if (settings.swmEnabled && t.state.talkingMuted) show = true;
+  }
+  if (w === widgets.status && idle.visible && settings.idleDisplay === 'status') show = true;   // the idle timer lives in the first bar
+  w.webContents.send('md:status', {
+    call: t ? { id: t.id, title: tabTitle(t), muted: t.state.muted, talkingMuted: t.state.talkingMuted, audioMuted: t.audioMuted, provider: t.provider,
+      speakers: settings.speakersEnabled ? t.speakers.map((s) => ({ name: s.name, avatar: s.avatar })) : [] } : null,
+    hotkey: settings.muteHotkey.replace('CommandOrControl', 'Ctrl'),
+    scale: ({ small: 0.75, compact: 0.88, normal: 1, large: 1.2 })[settings.statusSize] || 0.88,
+  });
+  if (show) showWidget(w);
+  else if (w.isVisible()) w.hide();
+}
+
 let lastTrayKey = '';
 function updateWidgets() {
   const calls = callTabs();
@@ -1130,38 +1152,39 @@ function updateWidgets() {
   const talkingMuted = calls.filter((t) => t.state.talkingMuted);
   const away = calls.filter((t) => !meetingOnScreen(t));
 
-  // Meeting status widget
-  const status = widgets.status;
-  if (status && !status.isDestroyed()) {
-    let show = false;
-    switch (settings.statusMode) {
-      case 'always': show = calls.length > 0; break;
-      case 'away': show = away.length > 0; break;
-      case 'live': show = live.some((t) => !meetingOnScreen(t)); break;
-      default: show = false;
+  // Meeting status bars: one per call. A call keeps its bar until it ends, so bars never swap calls.
+  // The first bar ("status") always exists because it can also hold the idle timer.
+  for (const t of tabs) if (!t.state.inCall) t.statusSlot = null;
+  for (const t of calls) {
+    if (t.statusSlot) continue;
+    let n = 1; while (calls.some((c) => c.statusSlot === n)) n++;
+    t.statusSlot = n;
+  }
+  const barsOn = settings.statusMode !== 'never' || settings.swmEnabled;
+  for (const name of Object.keys(widgets)) {
+    if (/^status\d+$/.test(name) && (quitting || !barsOn || !calls.some((t) => statusName(t.statusSlot) === name))) closeWidget(name);
+  }
+  if (!quitting) {
+    updateStatusBar(widgets.status, calls.find((t) => t.statusSlot === 1));
+    for (const t of calls) {
+      if (t.statusSlot === 1 || !barsOn) continue;
+      const w = ensureWidget(statusName(t.statusSlot), updateWidgets);
+      if (w.ready) updateStatusBar(w, t);
     }
-    if (settings.swmEnabled && talkingMuted.length) show = true;
-    if (idle.visible && settings.idleDisplay === 'status') show = true;   // the idle timer lives in the status bar
-    const ordered = [...talkingMuted, ...live, ...calls].filter((t, i, a) => a.indexOf(t) === i);
-    status.webContents.send('md:status', {
-      calls: ordered.map((t) => ({ id: t.id, title: tabTitle(t), muted: t.state.muted, talkingMuted: t.state.talkingMuted, audioMuted: t.audioMuted, provider: t.provider,
-        speakers: settings.speakersEnabled ? t.speakers.map((s) => ({ name: s.name, avatar: s.avatar })) : [] })),
-      hotkey: settings.muteHotkey.replace('CommandOrControl', 'Ctrl'),
-      scale: ({ small: 0.75, compact: 0.88, normal: 1, large: 1.2 })[settings.statusSize] || 0.88,
-    });
-    if (show) showWidget(status);
-    else if (status.isVisible()) status.hide();
   }
 
   // Separate "Speaking" widget (off by default: the status bar shows the speaker now)
-  const sp = widgets.speakers;
-  if (sp && !sp.isDestroyed()) {
-    const mode = settings.speakerWidget;
-    const source = mode === 'always' ? calls : mode === 'away' ? away : [];
-    const people = settings.speakersEnabled ? source.flatMap((t) => t.speakers.map((s) => ({ ...s, meeting: tabTitle(t), multi: calls.length > 1 }))) : [];
-    sp.webContents.send('md:speakers', people);
-    if (people.length) showWidget(sp);
-    else if (sp.isVisible()) sp.hide();
+  const mode = settings.speakersEnabled ? settings.speakerWidget : 'off';
+  if (quitting || !calls.length || !['always', 'away'].includes(mode)) closeWidget('speakers');
+  else {
+    const people = (mode === 'always' ? calls : away).flatMap((t) => t.speakers.map((s) => ({ ...s, meeting: tabTitle(t), multi: calls.length > 1 })));
+    // Made when the call starts, not when someone talks: a new window can take over a second while MeetDesk is in the background.
+    const sp = ensureWidget('speakers', updateWidgets);
+    if (sp.ready) {
+      sp.webContents.send('md:speakers', people);
+      if (people.length) showWidget(sp);
+      else if (sp.isVisible()) sp.hide();
+    }
   }
 
   // Tray, taskbar badge, window title
@@ -1227,7 +1250,7 @@ function registerHotkey(acc) {
 ipcMain.handle('md:get-settings', () => publicSettings());
 ipcMain.handle('md:set-setting', (_e, key, value) => {
   if (key === 'startWithWindows') { app.setLoginItemSettings({ openAtLogin: !!value }); return { ok: true }; }
-  if (!(key in DEFAULTS) || ['saved', 'noKrisp', 'widgetPos', 'installPrompted'].includes(key)) return { ok: false, message: 'Unknown setting' };
+  if (!(key in DEFAULTS) || ['saved', 'widgetPos', 'installPrompted'].includes(key)) return { ok: false, message: 'Unknown setting' };
   if (key === 'taskbarStatus') lastTaskbarKey = '';
   if (key === 'muteHotkey') {
     lastTaskbarKey = '';
@@ -1239,7 +1262,7 @@ ipcMain.handle('md:set-setting', (_e, key, value) => {
   if (['swmEnabled', 'swmSensitivity', 'speakersEnabled', 'captionsHideInMeeting', 'popoutFullQuality', 'focusHideDelay'].includes(key)) broadcastConfig();
   if (key.startsWith('idle')) { idle.dismissed = false; setImmediate(idleTick); }
   if (key === 'useSiteIcon') { if (value) fetchSiteIcon(true); else applyIcon(); }
-  if (key === 'captionsFontSize' || key === 'captionsLines') { const t = tabById(captionsTabId); widgets.captions?.webContents.send('md:captions', { title: t ? tabTitle(t) : '', blocks: t ? t.captions : [], fontSize: settings.captionsFontSize, lines: settings.captionsLines }); }
+  if (key === 'captionsFontSize' || key === 'captionsLines') sendCaptions();
   updateWidgets(); buildTrayMenu();
   return { ok: true };
 });
@@ -1280,8 +1303,7 @@ ipcMain.on('md:captions-toggle', () => toggleCaptions(tabById(activeId)));
 ipcMain.on('md:captions-close', () => setCaptionsWindow(false));
 ipcMain.on('md:captions-font', (_e, d) => {
   settings.captionsFontSize = Math.max(12, Math.min(40, settings.captionsFontSize + d)); saveSettings();
-  const t = tabById(captionsTabId);
-  widgets.captions?.webContents.send('md:captions', { title: t ? tabTitle(t) : '', blocks: t ? t.captions : [], fontSize: settings.captionsFontSize, lines: settings.captionsLines });
+  sendCaptions();
 });
 ipcMain.on('md:focus-toggle', () => { const t = tabById(activeId); t && t.provider === 'meet' && t.view.webContents.send('call:focus', 'toggle'); });
 ipcMain.on('md:invite-claude', () => inviteClaude(tabById(activeId)));
@@ -1304,8 +1326,6 @@ ipcMain.on('md:tab-menu', (_e, id) => {
     { type: 'separator' },
     { label: t.audioMuted ? 'Unmute meeting audio' : 'Mute meeting audio', accelerator: 'Ctrl+Shift+A', click: () => toggleTabAudio(t) },
     { label: t.state.muted ? 'Unmute my microphone' : 'Mute my microphone', enabled: t.state.inCall, click: () => setMute(t, !t.state.muted) },
-    { type: 'separator' },
-    { label: 'Never use Krisp in this meeting', type: 'checkbox', checked: noKrispFor(t.key), enabled: !!t.key, click: () => setNoKrisp(t.key, !noKrispFor(t.key)) },
     { type: 'separator' },
     { label: 'Save to my meetings', click: () => saveMeeting(tabTitle(t), t.view.webContents.getURL()) },
     { label: 'Copy meeting link', click: () => clipboard.writeText(t.view.webContents.getURL()) },
@@ -1330,11 +1350,10 @@ function saveMeeting(name, url) {
 ipcMain.on('md:save-meeting', (_e, name, url) => saveMeeting(name, url));
 ipcMain.on('md:remove-saved', (_e, id) => { settings.saved = settings.saved.filter((s) => s.id !== id); saveSettings(); pushHome(); });
 ipcMain.on('md:rename-saved', (_e, id, name) => { const s = settings.saved.find((x) => x.id === id); if (s && name) { s.name = name.slice(0, 80); saveSettings(); pushHome(); } });
-ipcMain.on('md:saved-nokrisp', (_e, id) => { const s = settings.saved.find((x) => x.id === id); const k = s && meetingKey(s.url); setNoKrisp(k, !noKrispFor(k)); });
 ipcMain.handle('md:home-data', () => homeData());
 
 function homeData() {
-  return { saved: settings.saved.map((s) => { const k = meetingKey(s.url); return { ...s, canNoKrisp: !!k, noKrisp: noKrispFor(k) }; }), hotkey: settings.muteHotkey.replace('CommandOrControl', 'Ctrl') };
+  return { saved: settings.saved, hotkey: settings.muteHotkey.replace('CommandOrControl', 'Ctrl') };
 }
 function pushHome() {
   const home = tabs.find((t) => t.kind === 'home');
@@ -1356,13 +1375,11 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
     loadSettings();
     setupSession();
-    if (process.env.MEETDESK_TEST) require(process.env.MEETDESK_TEST === 'nokrisp' ? './test/nokrisp' : './test/harness')({ setNoKrisp, meetingKey, get tabs() { return tabs; }, widgets, newTab, setMute, toggleMuteHotkey, toggleCaptions, toggleTabAudio, activateTab, updateWidgets, homeData, fetchSiteIcon, toggleCaptions, openSettings, normalizeInput, idleTick, idleInfo, setIdleRaw: (fn) => { idleRaw = fn; }, get settingsWin() { return settingsWin; }, get win() { return win; }, settings, PARTITION });
+    if (process.env.MEETDESK_TEST) require({ widgets: './test/widgets', status: './test/status' }[process.env.MEETDESK_TEST] || './test/harness')({ get tabs() { return tabs; }, widgets, newTab, setMute, toggleMuteHotkey, toggleCaptions, toggleTabAudio, activateTab, updateWidgets, homeData, fetchSiteIcon, toggleCaptions, openSettings, normalizeInput, idleTick, idleInfo, setIdleRaw: (fn) => { idleRaw = fn; }, get settingsWin() { return settingsWin; }, get win() { return win; }, settings, PARTITION });
     createWindow();
-    createWidget('status', 'status.html', { width: 300, height: 40 });
-    createWidget('speakers', 'speakers.html', { width: 260, height: 60 });
+    createWidget('status', ...STATUS_WIDGET);
     createWidget('idle', 'idle.html', { width: 220, height: 136 });
     setInterval(idleTick, 1000);
-    createWidget('captions', 'captions.html', { width: 720, height: 170, resizable: true, transparent: false, focusable: true, minW: 320, minH: 90 });
     tray = new Tray(trayIdleImage());
     tray.on('click', showWindow);
     buildTrayMenu();

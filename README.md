@@ -17,7 +17,7 @@ To update, download and run the newer installer. Your settings and sign-ins are 
 
 - **Meetings in tabs.** Google Meet, Zoom and Teams web meetings share one session, so you sign in once.
 - **Always know if your mic is live.**
-  - A floating status bar stays on top of every window.
+  - A floating status bar for each call stays on top of every window.
   - The taskbar button turns red while your mic is on.
   - You get a "you're muted" alert when you talk while muted.
   - A global mute hotkey (Ctrl+Shift+M) works from any app.

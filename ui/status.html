@@ -78,19 +78,17 @@
   const resize = () => requestAnimationFrame(() => { const r = pill.getBoundingClientRect(); md.send('md:widget-size', Math.ceil(r.right + r.left), Math.ceil(r.bottom + r.top)); });
   let current = null;
   const pill = document.getElementById('pill'), txt = document.getElementById('txt'), mic = document.getElementById('mic');
-  md.on('md:status', ({ calls, hotkey, scale }) => {
+  md.on('md:status', ({ call: c, hotkey, scale }) => {
     if (scale && pill.style.zoom !== String(scale)) pill.style.zoom = String(scale);
-    const c = calls[0];
     current = c ? c.id : null;
     if (!c) { pill.className = 'pill idleonly'; resize(); return; }
-    const more = calls.length > 1 ? ` +${calls.length - 1}` : '';
-    const name = esc(c.title) + (c.audioMuted ? ' 🔇' : '') + more;
+    const name = esc(c.title) + (c.audioMuted ? ' 🔇' : '');
     if (c.talkingMuted) { pill.className = 'pill warn'; txt.innerHTML = `<b>You're muted!</b> · ${name}`; }
     else if (!c.muted) { pill.className = 'pill live'; txt.innerHTML = `<b>Mic on</b> · ${name}`; }
     else { pill.className = 'pill muted'; txt.innerHTML = `<b>Muted</b> · ${name}`; }
     mic.innerHTML = c.muted ? OFF : ON;
     mic.title = (c.muted ? 'Unmute' : 'Mute') + ` (${hotkey})`;
-    showSpeakers(calls.flatMap((x) => x.speakers || []));
+    showSpeakers(c.speakers);
     resize();
   });
   mic.onclick = (e) => { e.stopPropagation(); current && md.send('md:status-toggle-mic', current); };

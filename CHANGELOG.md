@@ -2,6 +2,23 @@
 
 All notable changes to MeetDesk. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] - 2026-12-30
+
+### Changed
+- **One floating bar per call.** With several calls open, each has its own bar with its own name, microphone button and speaker, instead of one shared bar showing "+1". Clicking a bar opens that call. Each bar can be dragged separately and its place is remembered.
+
+## [2.7.0] - 2026-12-30
+
+### Removed
+- **Meetings without Krisp** (added in 2.6.0): the tab menu option, the NO KRISP buttons and labels, and its settings page. Every meeting now uses the microphone and speakers selected in the meeting itself.
+
+### Changed
+- **Less memory.** The captions and speakers windows are only loaded while they are used, instead of sitting hidden from startup (about 25 to 55 MB less).
+
+### Fixed
+- Closing the captions window with Alt+F4 now turns captions off; before, it could not be opened again until a restart.
+- Moving the captions window no longer makes it a little bigger each time on scaled displays.
+
 ## [2.6.0] - 2026-12-23
 
 ### Added
